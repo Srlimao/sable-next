@@ -52,7 +52,7 @@
     {@const displayName = numberedName(name, rowKeys[index] ?? userId)}
     <li
       class={{ speaking: voice?.speaking && !voice.muted }}
-      oncontextmenu={voice && userId !== core.session?.user_id
+      oncontextmenu={userId !== core.session?.user_id
         ? (event) => onVolume(event, userId, displayName)
         : undefined}
       {@attach whenVisible(() => {

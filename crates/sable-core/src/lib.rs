@@ -486,6 +486,14 @@ impl Core {
             .flatten()
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    #[must_use]
+    pub fn matrix_client(self: &Arc<Self>) -> Option<MatrixClient> {
+        self.signed_in()
+            .ok()
+            .map(|session| session.client().clone())
+    }
+
     #[must_use]
     pub fn notification_encrypted_content(&self) -> bool {
         self.settings

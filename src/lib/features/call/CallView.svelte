@@ -7,6 +7,7 @@
   import MicrophoneSlashIcon from 'phosphor-svelte/lib/MicrophoneSlashIcon';
   import MonitorArrowUpIcon from 'phosphor-svelte/lib/MonitorArrowUpIcon';
   import MonitorIcon from 'phosphor-svelte/lib/MonitorIcon';
+  import MusicNotesSimpleIcon from 'phosphor-svelte/lib/MusicNotesSimpleIcon';
   import SpeakerSlashIcon from 'phosphor-svelte/lib/SpeakerSlashIcon';
   import SquaresFourIcon from 'phosphor-svelte/lib/SquaresFourIcon';
   import TimerIcon from 'phosphor-svelte/lib/TimerIcon';
@@ -54,6 +55,8 @@
   import { collectCallSnapshot, holdCallSnapshot } from './call-snapshot';
   import { callFailureKey, callStatusKey } from './call-status';
   import { callFullscreen } from './call-fullscreen.svelte.js';
+  import { isMusicBotUserId } from '#lib/features/music/music-bot-identity.js';
+  import { maybeUseMusicSession } from '#lib/features/music/music-session.svelte.js';
 
   interface Props {
     session: CallSession;
@@ -63,6 +66,8 @@
   }
 
   let { session, members, onInvite, onOpenSettings }: Props = $props();
+
+  const music = maybeUseMusicSession();
 
   const CHROME_IDLE_MS = 3500;
 
@@ -121,7 +126,10 @@
     presentParticipants(
       session.transport.participants,
       new Set(session.members.map((member) => member.identity))
-    )
+    ).filter((participant) => {
+      const userId = byIdentity.get(participant.identity) ?? participant.identity;
+      return !isMusicBotUserId(userId, music?.effectiveBotUserId);
+    })
   );
   let tiles = $derived(
     callTiles(
@@ -394,7 +402,20 @@
         audioInputs={session.audioInputs}
         onOpenSettings={onOpenSettings ? openCallSettings : undefined}
         onReportProblem={() => void reportProblem()}
-      />
+      >
+        {#snippet extra()}
+          {#if music && music.roomId !== null}
+            <IconButton
+              variant={music.drawerOpen ? 'primary' : 'secondary'}
+              size="large"
+              label={i18n.t('music.openDrawer')}
+              onclick={() => (music.drawerOpen = !music.drawerOpen)}
+            >
+              <MusicNotesSimpleIcon weight="bold" />
+            </IconButton>
+          {/if}
+        {/snippet}
+      </CallControls>
       {#if busy}
         <p class="securing">{i18n.t('call.controlsLocked')}</p>
       {/if}

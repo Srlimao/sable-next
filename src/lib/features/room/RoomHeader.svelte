@@ -6,6 +6,7 @@
   import ChatCircleIcon from 'phosphor-svelte/lib/ChatCircleIcon';
   import LockSimpleIcon from 'phosphor-svelte/lib/LockSimpleIcon';
   import LockSimpleOpenIcon from 'phosphor-svelte/lib/LockSimpleOpenIcon';
+  import MusicNotesSimpleIcon from 'phosphor-svelte/lib/MusicNotesSimpleIcon';
   import PhoneIcon from 'phosphor-svelte/lib/PhoneIcon';
   import SpeakerHighIcon from 'phosphor-svelte/lib/SpeakerHighIcon';
   import UserCircleIcon from 'phosphor-svelte/lib/UserCircleIcon';
@@ -17,6 +18,8 @@
   import PresenceDot from '#lib/ui/primitives/PresenceDot.svelte';
   import Tooltip from '#lib/ui/primitives/Tooltip.svelte';
 
+  import { isMusicBotUserId } from '#lib/features/music/music-bot-identity.js';
+  import { maybeUseMusicSession } from '#lib/features/music/music-session.svelte.js';
   import { participantKeys } from '#lib/features/call/participant-keys.js';
   import { preferences, setPreference } from '#lib/settings/preferences.svelte.js';
 
@@ -83,7 +86,11 @@
     menu,
   }: Props = $props();
 
-  let inVoice = $derived(callParticipants.map((userId) => memberIdentity(members, userId)));
+  let inVoice = $derived(
+    callParticipants
+      .filter((userId) => !isMusicBotUserId(userId, music?.effectiveBotUserId))
+      .map((userId) => memberIdentity(members, userId))
+  );
   let inVoiceKeys = $derived(participantKeys(inVoice.map((entry) => entry.userId)));
   let voiceLabel = $derived(
     inVoice.length > 0
@@ -100,6 +107,7 @@
         : i18n.t('room.encryptionNotOn')
   );
   let topicShown = $derived(topic !== null && topic.trim() !== '' && onTopic !== null);
+  const music = maybeUseMusicSession();
 </script>
 
 <PanelHeader class="room-header" suffixToolbarLabel={i18n.t('room.actionsLabel')}>
@@ -206,6 +214,16 @@
         {:else}
           <ChatCircleIcon weight={chatOpen ? 'fill' : 'regular'} />
         {/if}
+      </PanelHeaderButton>
+    {/if}
+    {#if music && music.roomId !== null}
+      <PanelHeaderButton
+        class="music-button"
+        label={i18n.t('music.openDrawer')}
+        aria-pressed={music.drawerOpen}
+        onclick={() => (music.drawerOpen = !music.drawerOpen)}
+      >
+        <MusicNotesSimpleIcon weight={music.drawerOpen || music.active ? 'fill' : 'regular'} />
       </PanelHeaderButton>
     {/if}
     {#if onCall}

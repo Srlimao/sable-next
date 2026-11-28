@@ -1,0 +1,42 @@
+services:
+  pot-provider:
+    image: brainicism/bgutil-ytdlp-pot-provider:latest
+    container_name: sable-music-pot-provider
+    restart: unless-stopped
+
+  sable-music-bot:
+    image: ${MUSIC_BOT_IMAGE:-sable-music-bot:local-test}
+    build:
+      context: ../..
+      dockerfile: crates/sable-music-bot/Dockerfile
+    container_name: sable-music-bot
+    restart: unless-stopped
+    depends_on:
+      - pot-provider
+    environment:
+      MATRIX_HOMESERVER: "${MATRIX_HOMESERVER}"
+      MATRIX_USER: "${MATRIX_USER}"
+      MATRIX_PASSWORD: "${MATRIX_PASSWORD}"
+      MATRIX_DEVICE_NAME: "${MATRIX_DEVICE_NAME:-Sable Music Bot}"
+      DATA_DIR: "/data"
+      # Comma-separated homeservers allowed to invite the bot (defaults to bot's own homeserver)
+      ALLOWED_HOMESERVERS: "${ALLOWED_HOMESERVERS:-}"
+      # Optional comma-separated extra user IDs allowed to invite the bot
+      ALLOWED_USERS: "${ALLOWED_USERS:-}"
+      # Optional LiveKit JWT service URL override (auto-discovered if omitted)
+      LIVEKIT_SERVICE_URL: "${LIVEKIT_SERVICE_URL:-}"
+      # Mount cookies.txt to enable YouTube Premium (256kbps + Premium-only tracks)
+      YTDLP_COOKIES_FILE: "${YTDLP_COOKIES_FILE:-/config/cookies.txt}"
+      YTDLP_POT_PROVIDER_URL: "http://pot-provider:4416"
+      MAX_PLAYLIST_ITEMS: "${MAX_PLAYLIST_ITEMS:-100}"
+      IDLE_LEAVE_SECS: "${IDLE_LEAVE_SECS:-300}"
+      EMPTY_ROOM_LEAVE_SECS: "${EMPTY_ROOM_LEAVE_SECS:-60}"
+      LOUDNORM_ENABLED: "${LOUDNORM_ENABLED:-true}"
+      COMMAND_PREFIX: "${COMMAND_PREFIX:-!}"
+      RUST_LOG: "${RUST_LOG:-info,sable_music_bot=debug}"
+    volumes:
+      - sable_music_data:/data
+      - ./cookies.txt:/config/cookies.txt:ro
+
+volumes:
+  sable_music_data:

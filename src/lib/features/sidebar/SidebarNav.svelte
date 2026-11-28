@@ -9,6 +9,8 @@
   import { useCoreClient } from '#lib/core/context.js';
   import ActiveCallBar from '#lib/features/call/ActiveCallBar.svelte';
   import { useCallSession } from '#lib/features/call/call-session.svelte.js';
+  import ActiveMusicBar from '#lib/features/music/ActiveMusicBar.svelte';
+  import { maybeUseMusicSession } from '#lib/features/music/music-session.svelte.js';
   import { VoiceQuickJoin } from '#lib/features/call/voice-quick-join.js';
   import { goToPage } from '#lib/features/room/room-navigation.js';
   import { roomSectionPath } from '#lib/rooms/permalink.js';
@@ -287,7 +289,11 @@
 </script>
 
 {#snippet callBar()}
+  {@const music = maybeUseMusicSession()}
   {#if call.active}
+    {#if music && music.roomId !== null}
+      <ActiveMusicBar {music} collapsed={!mobile && collapsed} />
+    {/if}
     <ActiveCallBar
       session={call}
       roomName={callRoom?.name ?? i18n.t('call.title')}

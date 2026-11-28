@@ -56,8 +56,12 @@
   import SpaceEvents from '#lib/features/calendar/SpaceEvents.svelte';
 
   import type { CallVoiceState } from '#lib/features/call/call-session.svelte.js';
+  import { sendCallDisconnect } from '#lib/features/call/call-disconnect.js';
   import CallVolumePopover from '#lib/features/call/CallVolumePopover.svelte';
+  import { maybeUseMusicSession } from '#lib/features/music/music-session.svelte.js';
+  import { isMusicBotUserId } from '#lib/features/music/music-bot-identity.js';
   import MentionProfile from '#lib/features/room/members/MentionProfile.svelte';
+  import { toasts } from '#lib/ui/toasts.svelte.js';
   import BridgeBadge from './BridgeBadge.svelte';
   import CallParticipantList from './CallParticipantList.svelte';
   import CategoryCaret from './CategoryCaret.svelte';
@@ -216,14 +220,44 @@
     onTogglePin,
   }: Props = $props();
 
-  let volumeTarget = $state<{ userId: string; name: string; anchor: HTMLElement } | null>(null);
+  let volumeTarget = $state<{
+    roomId: string;
+    userId: string;
+    name: string;
+    anchor: HTMLElement;
+  } | null>(null);
   let volumeOpen = $state(false);
+  let canDisconnectTarget = $state(false);
+  let disconnectCheckSeq = 0;
 
-  function openCallVolume(event: MouseEvent, userId: string, name: string): void {
+  function openCallVolume(event: MouseEvent, roomId: string, userId: string, name: string): void {
     if (!(event.currentTarget instanceof HTMLElement)) return;
     event.preventDefault();
-    volumeTarget = { userId, name, anchor: event.currentTarget };
+    volumeTarget = { roomId, userId, name, anchor: event.currentTarget };
     volumeOpen = true;
+    canDisconnectTarget = music !== undefined && music.botUserId === userId && music.canControl;
+    const seq = ++disconnectCheckSeq;
+    const permissions = core.rpc.members?.permissions;
+    if (!permissions) return;
+    void permissions({ room_id: roomId })
+      .then((perms) => {
+        if (seq === disconnectCheckSeq && (perms.can_kick || perms.own_power_level >= 50)) {
+          canDisconnectTarget = true;
+        }
+      })
+      .catch(() => {});
+  }
+
+  async function disconnectTarget(target: {
+    roomId: string;
+    userId: string;
+    name: string;
+  }): Promise<void> {
+    try {
+      await sendCallDisconnect(core.rpc, target.roomId, target.userId);
+    } catch {
+      toasts.error(i18n.t('call.disconnectFailed', { name: target.name }));
+    }
   }
 
   let participantTarget = $state.raw<{
@@ -242,6 +276,7 @@
   const threadSidebar = useThreadSidebar();
   let linkedThread = $derived(page.url.searchParams.get('thread'));
   const core = useCoreClient();
+  const music = maybeUseMusicSession();
   const presenceStore = usePresenceStore();
 
   function dmPeerId(room: RoomListItemView): string | null {
@@ -610,10 +645,13 @@
     {@const unread = counts.unread}
     {@const marked = counts.marked ?? false}
     {@const countLabel = unreadLabel(counts)}
-    {@const participants =
+    {@const rawParticipants =
       item.roomId === callRoomId && callParticipants.length > 0
         ? callParticipants
         : (room?.call_participants ?? [])}
+    {@const participants = rawParticipants.filter(
+      (id) => !isMusicBotUserId(id, music?.effectiveBotUserId, core.session?.user_id)
+    )}
     {@const live = participants.length}
     {@const voicePlacement =
       room?.room_kind === 'voice' ? preferences.voiceParticipantPlacement : null}
@@ -874,7 +912,7 @@
         {closed}
         voiceStates={room.room_id === callRoomId ? callVoiceStates : undefined}
         profiles={peerProfiles}
-        onVolume={openCallVolume}
+        onVolume={(event, userId, name) => openCallVolume(event, room.room_id, userId, name)}
         onParticipant={(event, userId) => {
           openParticipant(event, room.room_id, userId);
         }}
@@ -1074,12 +1112,14 @@
 </section>
 
 {#if volumeTarget}
+  {@const target = volumeTarget}
   <CallVolumePopover
     bind:open={volumeOpen}
-    anchor={volumeTarget.anchor}
-    userId={volumeTarget.userId}
-    name={volumeTarget.name}
+    anchor={target.anchor}
+    userId={target.userId}
+    name={target.name}
     onVolumeChange={onCallVolume}
+    onDisconnect={canDisconnectTarget ? () => void disconnectTarget(target) : undefined}
   />
 {/if}
 

@@ -20,9 +20,16 @@
     telemetry?: Pick<CallTelemetry, 'event' | 'failure'>;
     deafened?: boolean;
     volumeOf?: (identity: string, screen: boolean) => number;
+    unfiltered?: (identity: string) => boolean;
   }
 
-  let { room, telemetry, deafened = false, volumeOf = () => 1 }: Props = $props();
+  let {
+    room,
+    telemetry,
+    deafened = false,
+    volumeOf = () => 1,
+    unfiltered = () => false,
+  }: Props = $props();
   let playbackRoom = $derived(room);
   let node = $state<HTMLDivElement>();
   let audioElements = $state.raw<HTMLMediaElement[]>([]);
@@ -53,14 +60,29 @@
     }
   };
 
+  const detachFilter = (element: HTMLMediaElement): void => {
+    const graph = filtered.get(element);
+    if (!graph) return;
+    filtered.delete(element);
+    graph.off();
+    graph.source.disconnect();
+    graph.filter?.destroy();
+    graph.filter?.disconnect();
+    graph.gain.disconnect();
+  };
+
   /* Muting the element is not enough: a voice came through when its owner unmuted (#2086),
      so the server is also told to stop sending. */
   const refresh = (element: HTMLMediaElement): void => {
+    const identity = element.dataset.identity ?? '';
+    if (unfiltered(identity) && filtered.get(element)?.filter) {
+      detachFilter(element);
+    }
     publications.get(element)?.setEnabled(!deafened);
     levelOf(
       element,
       deafened,
-      volumeOf(element.dataset.identity ?? '', element.dataset.screen === 'true')
+      volumeOf(identity, element.dataset.screen === 'true')
     );
   };
 
@@ -142,14 +164,7 @@
     };
 
     const unroute = (element: HTMLMediaElement): void => {
-      const graph = filtered.get(element);
-      if (!graph) return;
-      filtered.delete(element);
-      graph.off();
-      graph.source.disconnect();
-      graph.filter?.destroy();
-      graph.filter?.disconnect();
-      graph.gain.disconnect();
+      detachFilter(element);
     };
 
     const recordPlaybackStatus = (): void => {
@@ -178,7 +193,7 @@
         attached.set(track.sid, { track, element, off });
         publications.set(element, publication);
         publication.setEnabled(!untrack(() => deafened));
-        if (bank && !screen) route(bank.context, track, element, bank);
+        if (bank && !screen && !unfiltered(identity)) route(bank.context, track, element, bank);
         levelOf(
           element,
           untrack(() => deafened),

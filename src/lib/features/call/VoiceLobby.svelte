@@ -19,6 +19,8 @@
   import type { CallMedia } from './call-session.svelte.js';
   import { startInputMeter } from './input-meter';
   import { SPEAKING_LEVEL } from './voice-activity';
+  import { isMusicBotUserId } from '#lib/features/music/music-bot-identity.js';
+  import { maybeUseMusicSession } from '#lib/features/music/music-session.svelte.js';
 
   interface Props {
     participants: readonly string[];
@@ -52,10 +54,15 @@
     onOpenSettings,
   }: Props = $props();
 
+  const music = maybeUseMusicSession();
+
   let self = $derived(selfId ? memberIdentity(members, selfId) : null);
   let others = $derived(
     participants
-      .filter((userId) => userId !== selfId)
+      .filter(
+        (userId) =>
+          userId !== selfId && !isMusicBotUserId(userId, music?.effectiveBotUserId, selfId)
+      )
       .map((userId) => memberIdentity(members, userId))
   );
   let otherKeys = $derived(participantKeys(others.map((person) => person.userId)));

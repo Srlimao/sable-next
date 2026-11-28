@@ -46,6 +46,9 @@ use crate::{Core, ResultExt, SignedIn};
 const MAX_TIMELINE_EVENTS: usize = 500;
 const WIDGET_STATE_TYPE: &str = "im.vector.modular.widgets";
 const WATCH_TOGETHER_EVENT_TYPE: &str = "moe.sable.watch_together";
+const MUSIC_STATE_EVENT_TYPE: &str = "moe.sable.music.state";
+const MUSIC_SEARCH_EVENT_TYPE: &str = "moe.sable.music.search_results";
+const CALL_DISCONNECT_EVENT_TYPE: &str = "moe.sable.call.disconnect";
 const DEFAULT_INTEGRATION_MANAGER: (&str, &str) =
     ("https://scalar.vector.im/api", "https://scalar.vector.im");
 
@@ -427,7 +430,7 @@ impl SignedIn {
 
         if collected.is_empty()
             && since.is_none()
-            && event_type == WATCH_TOGETHER_EVENT_TYPE
+            && matches!(event_type, WATCH_TOGETHER_EVENT_TYPE | MUSIC_STATE_EVENT_TYPE)
             && let Ok(room) = self.room(room_id)
             && room.state() == RoomState::Joined
         {
@@ -1121,7 +1124,15 @@ impl SignedIn {
                         return;
                     }
                     if !core.core().settings.widget_feed.load(Ordering::Relaxed)
-                        && kind.as_deref() != Some(WATCH_TOGETHER_EVENT_TYPE)
+                        && !matches!(
+                            kind.as_deref(),
+                            Some(
+                                WATCH_TOGETHER_EVENT_TYPE
+                                    | MUSIC_STATE_EVENT_TYPE
+                                    | MUSIC_SEARCH_EVENT_TYPE
+                                    | CALL_DISCONNECT_EVENT_TYPE
+                            )
+                        )
                     {
                         return;
                     }

@@ -132,6 +132,9 @@
     type SystemAnswer,
   } from '#lib/features/call/incoming-calls.svelte.js';
   import { CallSession, provideCallSession } from '#lib/features/call/call-session.svelte.js';
+  import { watchCallDisconnects } from '#lib/features/call/call-disconnect.js';
+  import { isMusicBotUserId } from '#lib/features/music/music-bot-identity.js';
+  import { MusicSession, provideMusicSession } from '#lib/features/music/music-session.svelte.js';
   import { SystemCalls } from '#lib/features/call/system-calls.svelte.js';
   import {
     effectiveVolume,
@@ -217,6 +220,24 @@
     roomName: (roomId) => roomList.byId(roomId)?.name,
   });
   provideCallSession(callSession);
+  const musicSession = new MusicSession({ core, callSession });
+  provideMusicSession(musicSession);
+  $effect(() => {
+    musicSession.trackRoom(callSession.active ? callSession.roomId : null);
+  });
+  onDestroy(() => musicSession.dispose());
+  const stopCallDisconnects = watchCallDisconnects({
+    core,
+    callSession,
+    onDisconnected: (senderName) => {
+      toasts.info(
+        senderName
+          ? i18n.t('call.disconnectedByModerator', { name: senderName })
+          : i18n.t('call.disconnectedFromCall')
+      );
+    },
+  });
+  onDestroy(() => stopCallDisconnects());
   onMount(() => registerDesktopCallShortcuts(callSession));
   onMount(() => registerDesktopVoiceOverlay(callSession, core));
   onMount(() => registerDesktopTrayStatus(callSession));
@@ -1332,6 +1353,12 @@
             telemetry={callSession.telemetry}
             deafened={callSession.deafened}
             volumeOf={callVolumeOf}
+            unfiltered={(identity) =>
+              isMusicBotUserId(
+                callUserIds.get(identity) ?? identity,
+                musicSession.effectiveBotUserId,
+                core.session?.user_id
+              )}
           />
         {/each}
       {/await}
@@ -1343,6 +1370,14 @@
           volumeOf={callVolumeOf}
           setVolume={(identity, volume, screen) =>
             callSession.setParticipantVolume(identity, volume, screen)}
+        />
+      {/await}
+    {/if}
+    {#if musicSession.drawerOpen}
+      {#await import('#lib/features/music/MusicDrawer.svelte') then { default: MusicDrawer }}
+        <MusicDrawer
+          music={musicSession}
+          roomName={callSession.roomId ? (roomList.byId(callSession.roomId)?.name ?? '') : ''}
         />
       {/await}
     {/if}

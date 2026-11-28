@@ -1,0 +1,22 @@
+[package]
+name = "sable-music-rtc"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+livekit = { version = "0.12", default-features = false, features = ["native", "rustls-tls-native-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-std", "io-util", "net", "process", "sync", "time", "rt-multi-thread", "macros"] }
+tokio-util = { workspace = true }
+tracing.workspace = true
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter", "std"] }
+
+[lints]
+workspace = true

@@ -78,3 +78,6 @@ packaging/flatpak/moe.sable.client.yml
 # cargo-mutants output
 mutants.out/
 mutants.out.old/
+
+# Music bot secrets
+crates/sable-music-bot/cookies.txt
