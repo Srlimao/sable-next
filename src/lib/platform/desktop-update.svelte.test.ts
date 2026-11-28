@@ -45,3 +45,28 @@ test('reports a failed install and resets the stage for a newer version', async 
   setPendingUpdate(pending('1.4.0', () => Promise.resolve()));
   expect(desktopUpdate.stage).toEqual({ name: 'available' });
 });
+
+test('opens release notes only when an update is pending and closes on install', async () => {
+  const {
+    closeReleaseNotesDialog,
+    desktopUpdate,
+    installPendingUpdate,
+    openReleaseNotesDialog,
+    setPendingUpdate,
+  } = await import('./desktop-update.svelte');
+
+  openReleaseNotesDialog();
+  expect(desktopUpdate.releaseNotesOpen).toBe(false);
+
+  setPendingUpdate(pending('1.3.0', () => Promise.resolve()));
+  openReleaseNotesDialog();
+  expect(desktopUpdate.releaseNotesOpen).toBe(true);
+
+  closeReleaseNotesDialog();
+  expect(desktopUpdate.releaseNotesOpen).toBe(false);
+
+  openReleaseNotesDialog();
+  expect(desktopUpdate.releaseNotesOpen).toBe(true);
+  await installPendingUpdate();
+  expect(desktopUpdate.releaseNotesOpen).toBe(false);
+});

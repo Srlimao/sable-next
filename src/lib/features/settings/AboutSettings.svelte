@@ -12,7 +12,11 @@
   import { restartSetup } from '#lib/features/auth/setup/setup-record.js';
   import { writeText } from '#lib/platform/local-json.js';
   import { i18n } from '#lib/i18n.js';
-  import { desktopUpdate, installPendingUpdate } from '#lib/platform/desktop-update.svelte.js';
+  import {
+    desktopUpdate,
+    installPendingUpdate,
+    openReleaseNotesDialog,
+  } from '#lib/platform/desktop-update.svelte.js';
   import {
     checkForMobileUpdate,
     checkForPackagedUpdate,
@@ -272,7 +276,13 @@
               variant="primary"
               size="small"
               loading={pendingStage.name === 'downloading'}
-              onclick={() => void installPendingUpdate()}
+              onclick={() => {
+                if (pendingStage.name === 'failed') {
+                  void installPendingUpdate();
+                } else {
+                  openReleaseNotesDialog();
+                }
+              }}
             >
               {pendingStage.name === 'failed' ? i18n.t('common.retry') : i18n.t('common.install')}
             </Button>

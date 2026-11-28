@@ -84,7 +84,12 @@ export interface ElectronBridge {
   saveFile(request: SaveFileRequest): Promise<{ path: string } | null>;
   shareFile(request: PickedFile): Promise<void>;
   openAppLink(url: string): Promise<void>;
-  checkForUpdate(): Promise<{ version: string; notes: string | undefined } | null>;
+  checkForUpdate(): Promise<{
+    version: string;
+    notes: string | undefined;
+    releaseName?: string;
+    releaseUrl?: string;
+  } | null>;
   latestVersion(): Promise<string | null>;
   downloadUpdate(onProgress: (percent: number) => void): Promise<void>;
   installUpdate(): Promise<void>;

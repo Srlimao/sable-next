@@ -110,6 +110,7 @@
   import {
     desktopUpdate,
     installPendingUpdate,
+    openReleaseNotesDialog,
     setPendingUpdate,
     type UpdateStage,
   } from '#lib/platform/desktop-update.svelte.js';
@@ -182,7 +183,13 @@
         variant="success"
         size="small"
         loading={stage.name === 'downloading'}
-        onclick={() => void install()}
+        onclick={() => {
+          if (stage.name === 'failed') {
+            void install();
+          } else {
+            openReleaseNotesDialog();
+          }
+        }}
       >
         {stage.name === 'failed' ? i18n.t('common.retry') : i18n.t('common.install')}
       </Button>

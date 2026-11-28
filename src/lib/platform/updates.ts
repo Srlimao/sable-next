@@ -8,6 +8,8 @@ import { isNativeMobile } from './os.js';
 export interface AvailableUpdate {
   version: string;
   notes: string | undefined;
+  releaseName?: string;
+  releaseUrl?: string;
   /** Downloads and stages the update; `relaunchApp` is what applies it. */
   install: (onProgress: (percent: number) => void) => Promise<void>;
 }

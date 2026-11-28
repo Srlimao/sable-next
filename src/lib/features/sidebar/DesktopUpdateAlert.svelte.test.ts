@@ -4,6 +4,11 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import {
+  closeReleaseNotesDialog,
+  desktopUpdate,
+  installPendingUpdate,
+} from '#lib/platform/desktop-update.svelte.js';
 import { preferences } from '#lib/settings/preferences.svelte.js';
 import Harness from './DesktopUpdateAlertHarness.test.svelte';
 
@@ -18,6 +23,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  closeReleaseNotesDialog();
   preferences.autoUpdateCheck = true;
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -59,4 +65,32 @@ test('automatic package checks respect the preference', async () => {
   await tick();
 
   expect(latestVersion).not.toHaveBeenCalled();
+});
+
+test('auto-update builds open the release notes dialog on Install and retry directly on Retry', async () => {
+  const checkForUpdate = vi.fn().mockResolvedValue({
+    version: '1.5.0',
+    notes: '<p>Bug fixes</p>',
+    releaseUrl: 'https://github.com/Srlimao/sable-next/releases/tag/v1.5.0',
+  });
+  const downloadUpdate = vi.fn<() => Promise<void>>().mockRejectedValue(new Error('network down'));
+
+  vi.stubGlobal('__SABLE_AUTO_UPDATE__', true);
+  vi.stubGlobal('sableElectron', { platform: 'win32', checkForUpdate, downloadUpdate });
+
+  render(Harness);
+
+  const installButton = await screen.findByRole('button', { name: 'Install' });
+  await fireEvent.click(installButton);
+  expect(desktopUpdate.releaseNotesOpen).toBe(true);
+  expect(downloadUpdate).not.toHaveBeenCalled();
+
+  await installPendingUpdate();
+  expect(downloadUpdate).toHaveBeenCalledTimes(1);
+  expect(desktopUpdate.stage).toEqual({ name: 'failed', message: 'network down' });
+
+  const retryButton = await screen.findByRole('button', { name: 'Retry' });
+  await fireEvent.click(retryButton);
+  expect(desktopUpdate.releaseNotesOpen).toBe(false);
+  expect(downloadUpdate).toHaveBeenCalledTimes(2);
 });

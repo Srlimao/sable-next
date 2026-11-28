@@ -8,6 +8,7 @@ export type UpdateStage =
 
 let update = $state<AvailableUpdate | null>(null);
 let stage = $state.raw<UpdateStage>({ name: 'available' });
+let releaseNotesOpen = $state(false);
 
 export const desktopUpdate = {
   get update(): AvailableUpdate | null {
@@ -16,7 +17,19 @@ export const desktopUpdate = {
   get stage(): UpdateStage {
     return stage;
   },
+  get releaseNotesOpen(): boolean {
+    return releaseNotesOpen;
+  },
 };
+
+export function openReleaseNotesDialog(): void {
+  if (!update) return;
+  releaseNotesOpen = true;
+}
+
+export function closeReleaseNotesDialog(): void {
+  releaseNotesOpen = false;
+}
 
 export function setPendingUpdate(found: AvailableUpdate): void {
   if (found.version !== update?.version) stage = { name: 'available' };
@@ -25,6 +38,7 @@ export function setPendingUpdate(found: AvailableUpdate): void {
 
 export async function installPendingUpdate(): Promise<void> {
   if (!update) return;
+  releaseNotesOpen = false;
   stage = { name: 'downloading', percent: 0 };
   try {
     await update.install((percent) => {

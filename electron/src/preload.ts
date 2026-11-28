@@ -187,6 +187,8 @@ contextBridge.exposeInMainWorld('sableElectron', {
     ipcRenderer.invoke('sable-update-check') as Promise<{
       version: string;
       notes: string | undefined;
+      releaseName?: string;
+      releaseUrl?: string;
     } | null>,
   latestVersion: () => ipcRenderer.invoke('sable-update-latest-version') as Promise<string | null>,
   downloadUpdate: async (onProgress: (percent: number) => void) => {

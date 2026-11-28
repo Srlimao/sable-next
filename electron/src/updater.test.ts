@@ -203,3 +203,44 @@ test.each(['gentoo', 'nix'])(
     expect(fetch).not.toHaveBeenCalled();
   }
 );
+
+test('self-updating builds return trimmed release notes, name, and GitHub release URL', async () => {
+  vi.stubGlobal('process', { ...process, platform: 'win32' });
+  mocks.checkForUpdates.mockResolvedValue({
+    isUpdateAvailable: true,
+    updateInfo: {
+      version: '2.1.0',
+      tag: 'v2.1.0',
+      releaseName: '  Release 2.1.0  ',
+      releaseNotes: '  <p>Bug fixes</p>  ',
+    },
+  });
+  registerUpdater(() => true);
+  const check = mocks.handle.mock.calls.find(([channel]) => channel === 'sable-update-check');
+  expect(await check?.[1]({ senderFrame: {} })).toEqual({
+    version: '2.1.0',
+    notes: '<p>Bug fixes</p>',
+    releaseName: 'Release 2.1.0',
+    releaseUrl: 'https://github.com/Srlimao/sable-next/releases/tag/v2.1.0',
+  });
+});
+
+test('sable-update-check normalizes blank notes and falls back to v<version> tag URL', async () => {
+  vi.stubGlobal('process', { ...process, platform: 'win32' });
+  mocks.checkForUpdates.mockResolvedValue({
+    isUpdateAvailable: true,
+    updateInfo: {
+      version: '2.2.0',
+      releaseName: '   ',
+      releaseNotes: '   ',
+    },
+  });
+  registerUpdater(() => true);
+  const check = mocks.handle.mock.calls.find(([channel]) => channel === 'sable-update-check');
+  expect(await check?.[1]({ senderFrame: {} })).toEqual({
+    version: '2.2.0',
+    notes: undefined,
+    releaseName: undefined,
+    releaseUrl: 'https://github.com/Srlimao/sable-next/releases/tag/v2.2.0',
+  });
+});

@@ -17,8 +17,22 @@ const watchFlatpakUpdates: WatchFlatpakUpdates = (notify) => {
 };
 
 function notesOf({ releaseNotes }: UpdateInfo): string | undefined {
-  if (typeof releaseNotes === 'string') return releaseNotes;
-  return releaseNotes?.map((entry) => entry.note).join('\n') || undefined;
+  if (typeof releaseNotes === 'string') {
+    const trimmed = releaseNotes.trim();
+    return trimmed || undefined;
+  }
+  const joined = releaseNotes
+    ?.map((entry) => entry.note?.trim())
+    .filter((note): note is string => Boolean(note))
+    .join('\n')
+    .trim();
+  return joined || undefined;
+}
+
+function releaseUrlOf(info: UpdateInfo): string {
+  const rawTag = 'tag' in info && typeof info.tag === 'string' ? info.tag.trim() : '';
+  const tag = rawTag || `v${info.version}`;
+  return `https://github.com/${GITHUB_REPO.owner}/${GITHUB_REPO.repo}/releases/tag/${encodeURIComponent(tag)}`;
 }
 
 const GITHUB_REPO = {
@@ -83,7 +97,12 @@ export function registerUpdater(
     if (!enabled || !isAppFrame(event.senderFrame)) return null;
     const result = await autoUpdater.checkForUpdates();
     if (!result?.isUpdateAvailable) return null;
-    return { version: result.updateInfo.version, notes: notesOf(result.updateInfo) };
+    return {
+      version: result.updateInfo.version,
+      notes: notesOf(result.updateInfo),
+      releaseName: result.updateInfo.releaseName?.trim() || undefined,
+      releaseUrl: releaseUrlOf(result.updateInfo),
+    };
   });
 
   ipcMain.handle('sable-update-latest-version', async (event) => {
