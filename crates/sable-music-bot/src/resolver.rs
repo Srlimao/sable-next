@@ -197,6 +197,79 @@ impl YtDlpResolver {
             .collect())
     }
 
+    pub(crate) async fn resolve_related_track(
+        &self,
+        seed: &MusicTrack,
+        recent_video_ids: &[String],
+        added_by: &str,
+    ) -> Result<Option<MusicTrack>, ResolveError> {
+        let use_cookies = self.has_active_cookies();
+        let mix_url = format!(
+            "https://www.youtube.com/watch?v={}&list=RD{}",
+            seed.video_id, seed.video_id
+        );
+        let mix_args = vec![
+            "--dump-single-json".to_owned(),
+            "--flat-playlist".to_owned(),
+            "--playlist-end".to_owned(),
+            "15".to_owned(),
+            mix_url,
+        ];
+        if let Ok(bytes) = self.run_raw_with_fallback(&mix_args, use_cookies).await
+            && let Ok(json) = serde_json::from_slice::<YtDlpJson>(&bytes)
+            && let Some(track) = Self::pick_related_entry(
+                json.entries.into_iter().flatten(),
+                recent_video_ids,
+                use_cookies,
+                added_by,
+            )
+        {
+            return Ok(Some(track));
+        }
+
+        let query = format!(
+            "ytsearch8:{} {}",
+            seed.author.as_deref().unwrap_or(""),
+            seed.title
+        );
+        let search_args = vec![
+            "--dump-single-json".to_owned(),
+            "--flat-playlist".to_owned(),
+            query,
+        ];
+        let bytes = self.run_raw_with_fallback(&search_args, use_cookies).await?;
+        let json = serde_json::from_slice::<YtDlpJson>(&bytes)?;
+        Ok(Self::pick_related_entry(
+            json.entries.into_iter().flatten(),
+            recent_video_ids,
+            use_cookies,
+            added_by,
+        ))
+    }
+
+    fn pick_related_entry(
+        entries: impl IntoIterator<Item = YtDlpJson>,
+        recent_video_ids: &[String],
+        use_cookies: bool,
+        added_by: &str,
+    ) -> Option<MusicTrack> {
+        for entry in entries {
+            if !use_cookies && entry.is_premium_only() {
+                continue;
+            }
+            if entry.is_live.unwrap_or(false) {
+                continue;
+            }
+            let Some(track) = entry.into_track(added_by) else {
+                continue;
+            };
+            if !recent_video_ids.iter().any(|id| id == &track.video_id) {
+                return Some(track);
+            }
+        }
+        None
+    }
+
     pub(crate) fn cookies_file_path(&self) -> Option<String> {
         self.cookies_file
             .as_ref()

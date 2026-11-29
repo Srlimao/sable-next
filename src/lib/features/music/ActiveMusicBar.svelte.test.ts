@@ -37,6 +37,7 @@ function createSession(overrides?: { locked?: boolean; userId?: string }) {
     status: 'playing',
     loopMode: 'off',
     shuffled: false,
+    autoDj: false,
     positionMs: 30_000,
     sentAtMs: Date.now(),
     current: {

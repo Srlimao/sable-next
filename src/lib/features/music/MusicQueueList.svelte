@@ -5,6 +5,7 @@
   import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
 
   import { i18n } from '#lib/i18n.js';
+  import Button from '#lib/ui/primitives/Button.svelte';
   import IconButton from '#lib/ui/primitives/IconButton.svelte';
 
   import { formatTrackDuration, type MusicTrack } from './music-protocol.js';
@@ -16,15 +17,24 @@
     onPlayItem: (itemId: string) => void;
     onMoveItem: (itemId: string, targetIndex: number) => void;
     onRemoveItem: (itemId: string) => void;
+    onClearQueue?: () => void;
   }
 
-  let { queue, canControl, memberName, onPlayItem, onMoveItem, onRemoveItem }: Props = $props();
+  let { queue, canControl, memberName, onPlayItem, onMoveItem, onRemoveItem, onClearQueue }: Props = $props();
 </script>
 
 <section class="queue-section" aria-label={i18n.t('music.upNext')}>
   <div class="queue-header">
-    <span>{i18n.t('music.upNext')}</span>
-    <span class="queue-count">{queue.length}</span>
+    <div class="queue-title">
+      <span>{i18n.t('music.upNext')}</span>
+      <span class="queue-count">{queue.length}</span>
+    </div>
+    {#if canControl && queue.length > 0 && onClearQueue}
+      <Button variant="ghost" size="small" onclick={onClearQueue}>
+        <TrashIcon />
+        {i18n.t('music.clearQueue')}
+      </Button>
+    {/if}
   </div>
 
   {#if queue.length === 0}
@@ -97,7 +107,14 @@
     display: flex;
     font-size: var(--font-size-small);
     font-weight: var(--font-weight-bold);
+    gap: var(--space-100);
     justify-content: space-between;
+  }
+
+  .queue-title {
+    align-items: center;
+    display: flex;
+    gap: var(--space-100);
   }
 
   .queue-count {

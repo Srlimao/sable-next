@@ -266,3 +266,110 @@ test('skips invite when music bot is already joined in the room', async () => {
   expect(inviteMock).not.toHaveBeenCalled();
   expect(sendRawEvent).toHaveBeenCalledTimes(1);
 });
+
+test('ignores stale hydration or out-of-order state events and sends clear/auto_dj actions', async () => {
+  const sendRawEvent = vi.fn().mockResolvedValue('$act-3');
+  let resolveTimeline!: (events: unknown[]) => void;
+  const timelinePromise = new Promise<unknown[]>((resolve) => {
+    resolveTimeline = resolve;
+  });
+
+  core.rpc = mockRpc({
+    timeline: { events: vi.fn().mockReturnValue(timelinePromise) },
+    messages: { sendRawEvent },
+    members: { permissions: vi.fn().mockResolvedValue({ own_power_level: 0 }) },
+  });
+
+  const session = new MusicSession({
+    core: core as unknown as MusicSessionDeps['core'],
+    callSession: { active: true, roomId: '!voice:example.org' },
+  });
+  session.trackRoom('!voice:example.org');
+
+  // Newer live event arrives before hydration resolves
+  const now = Date.now();
+  for (const listener of listeners) {
+    listener({
+      type: 'widget_room_event',
+      event: {
+        room_id: '!voice:example.org',
+        event_id: '$live-newer',
+        origin_server_ts: now,
+        type: MUSIC_STATE_EVENT_TYPE,
+        content: {
+          v: 1,
+          botUserId: '@music:example.org',
+          sessionId: 'sess-1',
+          voiceRoomId: '!voice:example.org',
+          hostUserId: '@alice:example.org',
+          locked: false,
+          status: 'playing',
+          loopMode: 'off',
+          shuffled: false,
+          autoDj: true,
+          positionMs: 5000,
+          sentAtMs: now,
+          current: {
+            id: 't2',
+            videoId: 'vid-2',
+            title: 'Newer Live Song',
+            author: 'Artist',
+            durationMs: 120_000,
+            thumbnailUrl: 'https://i.ytimg.com/vi/vid-2/mqdefault.jpg',
+            webpageUrl: 'https://www.youtube.com/watch?v=vid-2',
+            isLive: false,
+            addedBy: '@alice:example.org',
+          },
+          queue: [],
+        },
+      },
+    } as never);
+  }
+
+  // Older hydrated state resolves afterwards and must NOT overwrite newer live state
+  resolveTimeline([
+    {
+      room_id: '!voice:example.org',
+      event_id: '$hydrated-older',
+      origin_server_ts: now - 10_000,
+      type: MUSIC_STATE_EVENT_TYPE,
+      content: {
+        v: 1,
+        botUserId: '@music:example.org',
+        sessionId: 'sess-1',
+        voiceRoomId: '!voice:example.org',
+        hostUserId: '@alice:example.org',
+        locked: false,
+        status: 'idle',
+        loopMode: 'off',
+        shuffled: false,
+        autoDj: false,
+        positionMs: 0,
+        sentAtMs: now - 10_000,
+        current: null,
+        queue: [],
+      },
+    },
+  ]);
+
+  await Promise.resolve();
+  await Promise.resolve();
+
+  expect(session.state.lastEventId).toBe('$live-newer');
+  expect(session.state.current?.title).toBe('Newer Live Song');
+  expect(session.state.autoDj).toBe(true);
+
+  await session.clearQueue();
+  expect(sendRawEvent).toHaveBeenCalledWith({
+    room_id: '!voice:example.org',
+    event_type: MUSIC_ACTION_EVENT_TYPE,
+    content: { v: 1, action: 'clear' },
+  });
+
+  await session.toggleAutoDj();
+  expect(sendRawEvent).toHaveBeenCalledWith({
+    room_id: '!voice:example.org',
+    event_type: MUSIC_ACTION_EVENT_TYPE,
+    content: { v: 1, action: 'auto_dj', autoDj: false },
+  });
+});

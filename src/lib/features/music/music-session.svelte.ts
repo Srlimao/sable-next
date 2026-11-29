@@ -161,6 +161,15 @@ export class MusicSession {
   }
 
   #applyState(next: MusicState): void {
+    if (
+      this.state.voiceRoomId === next.voiceRoomId &&
+      this.state.lastEventId !== null &&
+      (next.lastEventId === this.state.lastEventId ||
+        next.originServerTs < this.state.originServerTs ||
+        (next.originServerTs === this.state.originServerTs && next.sentAtMs < this.state.sentAtMs))
+    ) {
+      return;
+    }
     rememberMusicBotUserId(next.botUserId);
     const clock = blendClockOffset(next.originServerTs, this.#serverClockOffsetMs, this.#hasClockOffset);
     this.#serverClockOffsetMs = clock.offset;
@@ -279,6 +288,9 @@ export class MusicSession {
     return this.#sendAction({ action: 'loop', loopMode: next });
   };
   shuffle = (): Promise<boolean> => this.#sendAction({ action: 'shuffle' });
+  clearQueue = (): Promise<boolean> => this.#sendAction({ action: 'clear' });
+  toggleAutoDj = (): Promise<boolean> => this.#sendAction({ action: 'auto_dj', autoDj: !this.state.autoDj });
+  syncState = (): Promise<boolean> => this.#sendAction({ action: 'sync' });
   setLocked = (locked: boolean): Promise<boolean> => this.#sendAction({ action: 'lock', locked });
   stop = (): Promise<boolean> => { this.#pending.clearForStop(); return this.#sendAction({ action: 'stop' }); };
 }

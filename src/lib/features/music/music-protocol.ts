@@ -28,6 +28,7 @@ export interface MusicState {
   status: MusicPlaybackStatus;
   loopMode: MusicLoopMode;
   shuffled: boolean;
+  autoDj: boolean;
   positionMs: number;
   sentAtMs: number;
   current: MusicTrack | null;
@@ -65,6 +66,9 @@ export type MusicActionKind =
   | 'shuffle'
   | 'loop'
   | 'lock'
+  | 'clear'
+  | 'auto_dj'
+  | 'sync'
   | 'stop'
   | 'search';
 
@@ -78,6 +82,7 @@ export interface MusicActionPayload {
   positionMs?: number;
   loopMode?: MusicLoopMode;
   locked?: boolean;
+  autoDj?: boolean;
   requestId?: string;
 }
 
@@ -94,6 +99,7 @@ export function emptyMusicState(): MusicState {
     status: 'idle',
     loopMode: 'off',
     shuffled: false,
+    autoDj: false,
     positionMs: 0,
     sentAtMs: 0,
     current: null,
@@ -157,6 +163,7 @@ export function parseMusicStateEvent(raw: unknown): MusicState | null {
     status,
     loopMode,
     shuffled,
+    autoDj,
     positionMs,
     sentAtMs,
     current,
@@ -201,6 +208,7 @@ export function parseMusicStateEvent(raw: unknown): MusicState | null {
     status: status as MusicPlaybackStatus,
     loopMode: loopMode as MusicLoopMode,
     shuffled: shuffled === true,
+    autoDj: autoDj === true,
     positionMs: Math.max(0, Math.round(positionMs)),
     sentAtMs: Math.max(0, Math.round(sentAtMs)),
     current: parsedCurrent,

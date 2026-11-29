@@ -23,6 +23,11 @@ pub(crate) enum PlayerEvent {
         generation: u64,
         outcome: crate::audio_pipeline::StreamOutcome,
     },
+    AutoDjResolved {
+        generation: u64,
+        room_id: OwnedRoomId,
+        track: Option<Box<MusicTrack>>,
+    },
 }
 
 pub(crate) struct MusicPlayer {
@@ -37,8 +42,11 @@ pub(crate) struct MusicPlayer {
     pub(crate) music_session_id: String,
     pub(crate) host_user_id: Option<String>,
     pub(crate) locked: bool,
+    pub(crate) auto_dj: bool,
     pub(crate) status: PlaybackStatus,
     pub(crate) queue: MusicQueue,
+    pub(crate) recent_video_ids: Vec<String>,
+    pub(crate) last_participant_count: usize,
     pub(crate) base_position_ms: u64,
     pub(crate) play_started_at: Option<Instant>,
     pub(crate) idle_since: Option<Instant>,
@@ -79,8 +87,11 @@ impl MusicPlayer {
             music_session_id: Uuid::new_v4().to_string(),
             host_user_id: None,
             locked: false,
+            auto_dj: false,
             status: PlaybackStatus::Idle,
             queue: MusicQueue::default(),
+            recent_video_ids: Vec::new(),
+            last_participant_count: 0,
             base_position_ms: 0,
             play_started_at: None,
             idle_since: None,
@@ -124,6 +135,7 @@ impl MusicPlayer {
             status: self.status,
             loop_mode: self.queue.loop_mode,
             shuffled: self.queue.shuffled,
+            auto_dj: self.auto_dj,
             position_ms: self.current_position_ms(),
             sent_at_ms: now_epoch_ms(),
             current: self.queue.current.clone(),
@@ -172,6 +184,9 @@ impl MusicPlayer {
         self.music_session_id = Uuid::new_v4().to_string();
         self.host_user_id = Some(requester.to_owned());
         self.locked = false;
+        self.auto_dj = false;
+        self.recent_video_ids.clear();
+        self.last_participant_count = 0;
         self.empty_since = None;
         self.idle_since = Some(Instant::now());
         Ok(())
@@ -205,6 +220,7 @@ impl MusicPlayer {
             return Ok(());
         };
         self.status = PlaybackStatus::Loading;
+        self.record_recent_video_id(&track.video_id);
         self.base_position_ms = start_ms;
         self.play_started_at = None;
         self.idle_since = None;
@@ -253,13 +269,55 @@ impl MusicPlayer {
         self.voice_room_id = None;
         self.host_user_id = None;
         self.locked = false;
+        self.auto_dj = false;
+        self.recent_video_ids.clear();
+        self.last_participant_count = 0;
         self.idle_since = None;
         self.empty_since = None;
     }
 
+    fn record_recent_video_id(&mut self, video_id: &str) {
+        self.recent_video_ids.retain(|id| id != video_id);
+        self.recent_video_ids.push(video_id.to_owned());
+        if self.recent_video_ids.len() > 25 {
+            let drain_count = self.recent_video_ids.len() - 25;
+            self.recent_video_ids.drain(..drain_count);
+        }
+    }
+
+    pub(crate) fn spawn_auto_dj(&self, seed: MusicTrack) {
+        let Some(room_id) = self.voice_room_id.clone() else {
+            return;
+        };
+        let resolver = self.resolver.clone();
+        let recent = self.recent_video_ids.clone();
+        let bot_user_id = self.bot_user_id.clone();
+        let event_tx = self.event_tx.clone();
+        let generation = self.generation;
+        tokio::spawn(async move {
+            let track = match resolver
+                .resolve_related_track(&seed, &recent, &bot_user_id)
+                .await
+            {
+                Ok(track) => track,
+                Err(error) => {
+                    tracing::warn!(%error, "Auto-DJ lookup failed");
+                    None
+                }
+            };
+            let _ = event_tx.send(PlayerEvent::AutoDjResolved {
+                generation,
+                room_id,
+                track: track.map(Box::new),
+            });
+        });
+    }
+
     pub(crate) async fn tick_watchdog(&mut self) {
         let Some(call) = &self.call else { return; };
-        if call.bridge.remote_participant_count() == 0 {
+        let participant_count = call.bridge.remote_participant_count();
+        if participant_count == 0 {
+            self.last_participant_count = 0;
             let since = *self.empty_since.get_or_insert_with(Instant::now);
             if since.elapsed() >= Duration::from_secs(self.config.empty_room_leave_secs) {
                 tracing::info!("voice channel empty; leaving call");
@@ -268,6 +326,11 @@ impl MusicPlayer {
             }
         } else {
             self.empty_since = None;
+            let joined = participant_count > self.last_participant_count;
+            self.last_participant_count = participant_count;
+            if joined {
+                self.broadcast_state().await;
+            }
         }
         if matches!(self.status, PlaybackStatus::Idle | PlaybackStatus::Paused)
             && let Some(since) = self.idle_since

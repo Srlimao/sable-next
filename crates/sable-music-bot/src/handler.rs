@@ -148,6 +148,14 @@ async fn execute_command(
             let next = guard.set_locked(locked).await;
             Some(if next { "DJ Lock enabled." } else { "DJ Lock disabled." }.to_owned())
         }
+        BotCommandInput::Clear => {
+            let cleared = guard.clear_queue().await;
+            Some(if cleared { "Cleared the upcoming queue." } else { "The queue is already empty." }.to_owned())
+        }
+        BotCommandInput::AutoDj { enabled } => {
+            let next = guard.set_auto_dj(enabled).await;
+            Some(if next { "Auto-DJ enabled." } else { "Auto-DJ disabled." }.to_owned())
+        }
         BotCommandInput::Help => None,
     }
 }
@@ -190,6 +198,10 @@ pub(crate) async fn handle_ui_action(
 
     let mut guard = player.lock().await;
     if guard.is_busy_elsewhere(&origin_room) {
+        return;
+    }
+    if action.action == MusicActionKind::Sync {
+        guard.broadcast_state().await;
         return;
     }
     if !can_control(guard.is_locked(), guard.host_user_id(), sender.as_str(), is_mod) {
@@ -243,8 +255,14 @@ pub(crate) async fn handle_ui_action(
                 guard.set_locked(action.locked).await;
             }
         }
+        MusicActionKind::Clear => {
+            guard.clear_queue().await;
+        }
+        MusicActionKind::AutoDj => {
+            guard.set_auto_dj(action.auto_dj).await;
+        }
         MusicActionKind::Stop => guard.disconnect_call().await,
-        MusicActionKind::Search => {}
+        MusicActionKind::Search | MusicActionKind::Sync => {}
     }
 }
 

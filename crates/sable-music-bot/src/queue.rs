@@ -99,6 +99,15 @@ impl MusicQueue {
         true
     }
 
+    pub(crate) fn clear_upcoming(&mut self) -> bool {
+        if self.upcoming.is_empty() {
+            return false;
+        }
+        self.upcoming.clear();
+        self.shuffled = false;
+        true
+    }
+
     pub(crate) fn clear(&mut self) {
         self.current = None;
         self.upcoming.clear();
@@ -193,5 +202,20 @@ mod tests {
         q.shuffle();
         assert!(q.shuffled);
         assert_eq!(q.upcoming.len(), 9);
+    }
+
+    #[test]
+    fn clear_upcoming_preserves_current_and_loop_mode() {
+        let mut q = MusicQueue::default();
+        q.enqueue(vec![track("1"), track("2"), track("3")], 100);
+        q.set_loop(Some(LoopMode::Queue));
+        q.shuffle();
+
+        assert!(q.clear_upcoming());
+        assert_eq!(q.upcoming.len(), 0);
+        assert!(!q.shuffled);
+        assert_eq!(q.current.as_ref().unwrap().id, "1");
+        assert_eq!(q.loop_mode, LoopMode::Queue);
+        assert!(!q.clear_upcoming());
     }
 }

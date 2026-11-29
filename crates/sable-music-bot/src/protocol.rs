@@ -52,6 +52,8 @@ pub(crate) struct MusicStateSnapshot {
     pub(crate) status: PlaybackStatus,
     pub(crate) loop_mode: LoopMode,
     pub(crate) shuffled: bool,
+    #[serde(default)]
+    pub(crate) auto_dj: bool,
     pub(crate) position_ms: u64,
     pub(crate) sent_at_ms: u64,
     pub(crate) current: Option<MusicTrack>,
@@ -72,6 +74,9 @@ pub(crate) enum MusicActionKind {
     Shuffle,
     Loop,
     Lock,
+    Clear,
+    AutoDj,
+    Sync,
     Stop,
     Search,
 }
@@ -95,6 +100,8 @@ pub(crate) struct MusicActionPayload {
     pub(crate) loop_mode: Option<LoopMode>,
     #[serde(default)]
     pub(crate) locked: Option<bool>,
+    #[serde(default)]
+    pub(crate) auto_dj: Option<bool>,
     #[serde(default)]
     pub(crate) request_id: Option<String>,
 }
@@ -152,6 +159,7 @@ mod tests {
             status: PlaybackStatus::Playing,
             loop_mode: LoopMode::Queue,
             shuffled: false,
+            auto_dj: false,
             position_ms: 12_000,
             sent_at_ms: 1_700_000_000_000,
             current: Some(MusicTrack {

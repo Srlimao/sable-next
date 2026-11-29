@@ -1,6 +1,7 @@
 <script lang="ts">
   import PauseIcon from 'phosphor-svelte/lib/PauseIcon';
   import PlayIcon from 'phosphor-svelte/lib/PlayIcon';
+  import RadioIcon from 'phosphor-svelte/lib/RadioIcon';
   import RepeatIcon from 'phosphor-svelte/lib/RepeatIcon';
   import RepeatOnceIcon from 'phosphor-svelte/lib/RepeatOnceIcon';
   import ShuffleIcon from 'phosphor-svelte/lib/ShuffleIcon';
@@ -122,6 +123,16 @@
         {:else}
           <RepeatIcon weight="bold" />
         {/if}
+      </IconButton>
+
+      <IconButton
+        variant={music.state.autoDj ? 'primary' : 'secondary'}
+        size="small"
+        disabled={!music.canControl}
+        label={i18n.t(music.state.autoDj ? 'music.autoDjOff' : 'music.autoDjOn')}
+        onclick={() => void music.toggleAutoDj()}
+      >
+        <RadioIcon weight="bold" />
       </IconButton>
     </div>
 

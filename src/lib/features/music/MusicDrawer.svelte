@@ -87,6 +87,7 @@
       onPlayItem={(id) => void music.playItem(id)}
       onMoveItem={(id, idx) => void music.moveItem(id, idx)}
       onRemoveItem={(id) => void music.removeItem(id)}
+      onClearQueue={() => void music.clearQueue()}
     />
   </div>
 </ResponsiveDialog>

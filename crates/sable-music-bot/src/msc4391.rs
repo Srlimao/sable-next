@@ -88,6 +88,20 @@ fn queue_descriptions() -> Vec<(&'static str, serde_json::Value)> {
             }),
         ),
         simple_command("music.shuffle", "shuffle", &[], "Shuffle the upcoming queue"),
+        simple_command("music.clear", "clear", &[], "Clear all upcoming tracks from the queue"),
+        (
+            "music.autodj",
+            json!({
+                "command": "autodj",
+                "description": desc_text("Toggle Auto-DJ (automatically queues related tracks when the queue ends)"),
+                "parameters": [{
+                    "key": "enabled",
+                    "optional": true,
+                    "description": desc_text("Whether Auto-DJ should be enabled"),
+                    "schema": { "schema_type": "primitive", "type": "boolean" }
+                }]
+            }),
+        ),
         (
             "music.lock",
             json!({

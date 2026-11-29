@@ -21,6 +21,8 @@ pub(crate) enum BotCommandInput {
     Loop { mode: Option<LoopMode> },
     Shuffle,
     Lock { locked: Option<bool> },
+    Clear,
+    AutoDj { enabled: Option<bool> },
     Leave,
 }
 
@@ -110,6 +112,13 @@ pub(crate) fn parse_msc4391_command(content: &Value) -> Option<BotCommandInput> 
                 .and_then(Value::as_bool);
             Some(BotCommandInput::Lock { locked })
         }
+        "clear" => Some(BotCommandInput::Clear),
+        "autodj" => {
+            let enabled = args
+                .and_then(|map| map.get("enabled"))
+                .and_then(Value::as_bool);
+            Some(BotCommandInput::AutoDj { enabled })
+        }
         "leave" => Some(BotCommandInput::Leave),
         _ => None,
     }
@@ -158,6 +167,16 @@ pub(crate) fn parse_text_command(prefix: &str, body: &str) -> Option<BotCommandI
                 _ => return None,
             };
             Some(BotCommandInput::Lock { locked })
+        }
+        "clear" => Some(BotCommandInput::Clear),
+        "autodj" => {
+            let enabled = match tail.to_ascii_lowercase().as_str() {
+                "" => None,
+                "on" | "true" | "1" => Some(true),
+                "off" | "false" | "0" => Some(false),
+                _ => return None,
+            };
+            Some(BotCommandInput::AutoDj { enabled })
         }
         "leave" | "dc" | "disconnect" => Some(BotCommandInput::Leave),
         _ => None,
@@ -227,6 +246,15 @@ mod tests {
         assert_eq!(
             parse_text_command("!", "!lock on"),
             Some(BotCommandInput::Lock { locked: Some(true) })
+        );
+        assert_eq!(parse_text_command("!", "!clear"), Some(BotCommandInput::Clear));
+        assert_eq!(
+            parse_text_command("!", "!autodj on"),
+            Some(BotCommandInput::AutoDj { enabled: Some(true) })
+        );
+        assert_eq!(
+            parse_text_command("!", "!autodj"),
+            Some(BotCommandInput::AutoDj { enabled: None })
         );
     }
 

@@ -94,6 +94,9 @@ pub(crate) async fn run_bot(config: BotConfig) -> Result<(), String> {
                     PlayerEvent::TrackEnded { generation, outcome } => {
                         player.lock().await.handle_track_ended(generation, outcome).await;
                     }
+                    PlayerEvent::AutoDjResolved { generation, room_id, track } => {
+                        player.lock().await.handle_auto_dj_resolved(generation, room_id, track).await;
+                    }
                 }
             }
         }

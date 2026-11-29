@@ -37,6 +37,7 @@ test('renders drawer with now playing, search, queue, and DJ Lock state', async 
     status: 'playing',
     loopMode: 'off',
     shuffled: false,
+    autoDj: false,
     positionMs: 10_000,
     sentAtMs: Date.now(),
     current: {
@@ -123,6 +124,7 @@ test('shows per-row Queue spinner, empty search state, and dismissible inline er
     status: 'idle',
     loopMode: 'off',
     shuffled: false,
+    autoDj: false,
     positionMs: 0,
     sentAtMs: Date.now(),
     current: null,
@@ -225,5 +227,80 @@ test('shows per-row Queue spinner, empty search state, and dismissible inline er
   }
   await vi.waitFor(() => {
     expect(screen.getByText('No results found.')).toBeInTheDocument();
+  });
+});
+
+test('renders Clear queue and Auto-DJ controls and dispatches actions', async () => {
+  const user = userEvent.setup();
+  const sendRawEvent = vi.fn().mockResolvedValue('$evt-clear');
+  const core = {
+    session: { user_id: '@alice:example.org' },
+    rpc: {
+      messages: { sendRawEvent },
+      timeline: { events: vi.fn().mockResolvedValue([]) },
+      members: { permissions: vi.fn().mockResolvedValue({ own_power_level: 50 }) },
+    },
+    subscribeEvents: vi.fn().mockReturnValue(() => {}),
+  };
+
+  const music = new MusicSession({
+    core: core as never,
+    callSession: { active: true, roomId: '!voice:example.org' },
+  });
+  music.drawerOpen = true;
+  music.state = {
+    botUserId: '@music:example.org',
+    sessionId: 'sess-1',
+    voiceRoomId: '!voice:example.org',
+    hostUserId: '@alice:example.org',
+    locked: false,
+    status: 'playing',
+    loopMode: 'off',
+    shuffled: false,
+    autoDj: false,
+    positionMs: 1000,
+    sentAtMs: Date.now(),
+    current: {
+      id: 't1',
+      videoId: 'vid-1',
+      title: 'Playing Song',
+      author: 'Artist',
+      durationMs: 120_000,
+      thumbnailUrl: 'https://i.ytimg.com/vi/vid-1/mqdefault.jpg',
+      webpageUrl: 'https://www.youtube.com/watch?v=vid-1',
+      isLive: false,
+      addedBy: '@alice:example.org',
+    },
+    queue: [
+      {
+        id: 't2',
+        videoId: 'vid-2',
+        title: 'Queued Song',
+        author: 'Artist 2',
+        durationMs: 180_000,
+        thumbnailUrl: 'https://i.ytimg.com/vi/vid-2/mqdefault.jpg',
+        webpageUrl: 'https://www.youtube.com/watch?v=vid-2',
+        isLive: false,
+        addedBy: '@alice:example.org',
+      },
+    ],
+    originServerTs: Date.now(),
+    lastEventId: '$state-1',
+  };
+
+  renderWithTooltips(MusicDrawer as never, { music, roomName: 'Lounge' });
+
+  await user.click(screen.getByRole('button', { name: 'Clear' }));
+  expect(sendRawEvent).toHaveBeenCalledWith({
+    room_id: '!voice:example.org',
+    event_type: 'moe.sable.music.action',
+    content: { v: 1, action: 'clear' },
+  });
+
+  await user.click(screen.getByRole('button', { name: 'Enable Auto-DJ' }));
+  expect(sendRawEvent).toHaveBeenCalledWith({
+    room_id: '!voice:example.org',
+    event_type: 'moe.sable.music.action',
+    content: { v: 1, action: 'auto_dj', autoDj: true },
   });
 });

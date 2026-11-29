@@ -80,6 +80,7 @@ pub(crate) async fn on_room_ready(core: &Arc<Core>, room: &Room, bot_user_id: &s
                 status: PlaybackStatus::Idle,
                 loop_mode: LoopMode::Off,
                 shuffled: false,
+                auto_dj: false,
                 position_ms: 0,
                 sent_at_ms,
                 current: None,
