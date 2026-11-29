@@ -109,3 +109,44 @@ test('disables transport buttons when DJ Lock is active for non-host users', () 
   expect(screen.getByRole('button', { name: 'Pause' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
 });
+
+test('shows pending starting state before track arrives and disables Pause while loading', async () => {
+  const user = userEvent.setup();
+  const { music, sendRawEvent } = createSession();
+  music.state = { ...music.state, status: 'idle', current: null };
+
+  core.rpc = mockRpc({
+    messages: { sendRawEvent },
+    members: { member: vi.fn().mockResolvedValue({ user_id: '@music:example.org', membership: 'join' }) },
+  });
+  await music.enqueueVideo('vid1', 'Pending Track Name');
+
+  renderWithTooltips(ActiveMusicBar as never, { music });
+  expect(screen.getByText('Starting music...')).toBeInTheDocument();
+  expect(screen.getByText('Pending Track Name')).toBeInTheDocument();
+
+  music.state = {
+    ...music.state,
+    status: 'loading',
+    current: {
+      id: 't2',
+      videoId: 'vid1',
+      title: 'Loading Song',
+      author: 'Artist',
+      durationMs: 90_000,
+      thumbnailUrl: 'https://i.ytimg.com/vi/vid1/mqdefault.jpg',
+      webpageUrl: 'https://www.youtube.com/watch?v=vid1',
+      isLive: false,
+      addedBy: '@alice:example.org',
+    },
+  };
+
+  await vi.waitFor(() => {
+    expect(screen.getByText('Loading audio...')).toBeInTheDocument();
+  });
+  expect(screen.getByRole('button', { name: 'Loading audio...' })).toBeDisabled();
+  const skipBtn = screen.getByRole('button', { name: 'Skip' });
+  expect(skipBtn).toBeEnabled();
+  await user.click(skipBtn);
+  expect(sentActions(sendRawEvent).at(-1)).toMatchObject({ action: 'skip' });
+});

@@ -8,6 +8,7 @@
 
   import { i18n } from '#lib/i18n.js';
   import IconButton from '#lib/ui/primitives/IconButton.svelte';
+  import Spinner from '#lib/ui/primitives/Spinner.svelte';
   import Tooltip from '#lib/ui/primitives/Tooltip.svelte';
 
   import MusicVolumeControl from './MusicVolumeControl.svelte';
@@ -21,7 +22,19 @@
   let { music, collapsed = false }: Props = $props();
 
   let track = $derived(music.state.current);
+  let loading = $derived(music.loading);
+  let pending = $derived(music.pendingEnqueue);
   let paused = $derived(music.state.status === 'paused');
+  let showSpinner = $derived(loading || (!track && pending));
+  let collapsedLabel = $derived(
+    loading
+      ? i18n.t('music.loadingTrack')
+      : track
+        ? track.title
+        : pending
+          ? i18n.t('music.startingTrack')
+          : i18n.t('music.openDrawer')
+  );
   let progressPct = $derived.by(() => {
     const dur = track?.durationMs;
     if (!dur || dur <= 0) return 0;
@@ -33,46 +46,64 @@
   class={['music-bar', { collapsed }]}
   aria-label={i18n.t(track ? 'music.nowPlaying' : 'music.title')}
 >
-  {#if track}
+  {#if track || pending}
     <div class="progress-track" aria-hidden="true">
-      <div class="progress-fill" style:inline-size={`${progressPct}%`}></div>
+      <div
+        class={['progress-fill', { loading: loading || (!track && pending) }]}
+        style:inline-size={loading || (!track && pending) ? '40%' : `${progressPct}%`}
+      ></div>
     </div>
+  {/if}
 
-    {#if collapsed}
-      <Tooltip label={track.title}>
-        {#snippet trigger({ props })}
-          <IconButton
-            {...props}
-            variant="ghost"
-            size="small"
-            label={i18n.t('music.openDrawer')}
-            onclick={() => (music.drawerOpen = true)}
-          >
+  {#if collapsed}
+    <Tooltip label={collapsedLabel}>
+      {#snippet trigger({ props })}
+        <IconButton
+          {...props}
+          variant="ghost"
+          size="small"
+          label={i18n.t('music.openDrawer')}
+          onclick={() => (music.drawerOpen = true)}
+        >
+          {#if showSpinner}
+            <Spinner small />
+          {:else}
             <MusicNotesSimpleIcon weight="bold" />
-          </IconButton>
-        {/snippet}
-      </Tooltip>
-    {:else}
-      <button
-        class="track-btn"
-        type="button"
-        aria-label={i18n.t('music.openDrawer')}
-        onclick={() => (music.drawerOpen = true)}
-      >
-        <img class="thumb" src={track.thumbnailUrl} alt="" />
-        <span class="meta">
-          <span class="title">{track.title}</span>
-          {#if track.author}
-            <span class="author">{track.author}</span>
           {/if}
-        </span>
-      </button>
+        </IconButton>
+      {/snippet}
+    </Tooltip>
+  {:else if track}
+    <button
+      class="track-btn"
+      type="button"
+      aria-label={i18n.t('music.openDrawer')}
+      onclick={() => (music.drawerOpen = true)}
+    >
+      <img class="thumb" src={track.thumbnailUrl} alt="" />
+      <span class="meta">
+        <span class="title">{track.title}</span>
+        {#if loading}
+          <span class="loading-row">
+            <Spinner small />
+            <span>{i18n.t('music.loadingTrack')}</span>
+          </span>
+        {:else if track.author}
+          <span class="author">{track.author}</span>
+        {/if}
+      </span>
+    </button>
 
-      <div class="actions">
+    <div class="actions">
+      {#if loading}
+        <IconButton variant="ghost" size="small" disabled label={i18n.t('music.loadingTrack')}>
+          <Spinner small />
+        </IconButton>
+      {:else}
         <IconButton
           variant="ghost"
           size="small"
-          disabled={!music.canControl}
+          disabled={!music.canControl || music.isTransportPending(paused ? 'play' : 'pause')}
           label={i18n.t(paused ? 'music.resume' : 'music.pause')}
           onclick={() => void (paused ? music.play() : music.pause())}
         >
@@ -82,54 +113,40 @@
             <PauseIcon weight="fill" />
           {/if}
         </IconButton>
+      {/if}
 
+      <IconButton
+        variant="ghost"
+        size="small"
+        disabled={!music.canControl || music.isTransportPending('skip')}
+        label={i18n.t('music.skip')}
+        onclick={() => void music.skip()}
+      >
+        <SkipForwardIcon weight="fill" />
+      </IconButton>
+
+      <MusicVolumeControl {music} />
+
+      {#if music.canControl}
         <IconButton
           variant="ghost"
           size="small"
-          disabled={!music.canControl}
-          label={i18n.t('music.skip')}
-          onclick={() => void music.skip()}
+          label={i18n.t('music.stop')}
+          onclick={() => void music.stop()}
         >
-          <SkipForwardIcon weight="fill" />
+          <StopIcon weight="fill" />
         </IconButton>
+      {/if}
 
-        <MusicVolumeControl {music} />
-
-        {#if music.canControl}
-          <IconButton
-            variant="ghost"
-            size="small"
-            label={i18n.t('music.stop')}
-            onclick={() => void music.stop()}
-          >
-            <StopIcon weight="fill" />
-          </IconButton>
-        {/if}
-
-        <IconButton
-          variant="ghost"
-          size="small"
-          label={i18n.t('music.openDrawer')}
-          onclick={() => (music.drawerOpen = !music.drawerOpen)}
-        >
-          <ListBulletsIcon weight="bold" />
-        </IconButton>
-      </div>
-    {/if}
-  {:else if collapsed}
-    <Tooltip label={i18n.t('music.openDrawer')}>
-      {#snippet trigger({ props })}
-        <IconButton
-          {...props}
-          variant="ghost"
-          size="small"
-          label={i18n.t('music.openDrawer')}
-          onclick={() => (music.drawerOpen = true)}
-        >
-          <MusicNotesSimpleIcon weight="bold" />
-        </IconButton>
-      {/snippet}
-    </Tooltip>
+      <IconButton
+        variant="ghost"
+        size="small"
+        label={i18n.t('music.openDrawer')}
+        onclick={() => (music.drawerOpen = !music.drawerOpen)}
+      >
+        <ListBulletsIcon weight="bold" />
+      </IconButton>
+    </div>
   {:else}
     <button
       class="idle-bar"
@@ -137,9 +154,17 @@
       aria-label={i18n.t('music.openDrawer')}
       onclick={() => (music.drawerOpen = !music.drawerOpen)}
     >
-      <MusicNotesSimpleIcon weight="bold" />
-      <span class="idle-title">{i18n.t('music.title')}</span>
-      <span class="idle-prompt">{i18n.t('music.idlePrompt')}</span>
+      {#if pending}
+        <Spinner small />
+        <span class="idle-title">{i18n.t('music.startingTrack')}</span>
+        {#if music.pendingEnqueueLabel}
+          <span class="idle-prompt">{music.pendingEnqueueLabel}</span>
+        {/if}
+      {:else}
+        <MusicNotesSimpleIcon weight="bold" />
+        <span class="idle-title">{i18n.t('music.title')}</span>
+        <span class="idle-prompt">{i18n.t('music.idlePrompt')}</span>
+      {/if}
     </button>
   {/if}
 </section>
@@ -183,6 +208,20 @@
     .progress-fill {
       transition: inline-size 0.3s linear;
     }
+
+    .progress-fill.loading {
+      animation: music-loading-sweep 1.2s ease-in-out infinite;
+    }
+  }
+
+  @keyframes music-loading-sweep {
+    0% {
+      transform: translateX(-100%);
+    }
+
+    100% {
+      transform: translateX(250%);
+    }
   }
 
   .track-btn,
@@ -209,50 +248,21 @@
     background: var(--surface-container-hover);
   }
 
-  .thumb {
-    block-size: 2rem;
-    border-radius: var(--radius-small);
-    flex: none;
-    inline-size: 2rem;
-    object-fit: cover;
-  }
+  .thumb { block-size: 2rem; border-radius: var(--radius-small); flex: none; inline-size: 2rem; object-fit: cover; }
 
-  .meta {
-    display: grid;
-    min-inline-size: 0;
-  }
+  .meta { display: grid; min-inline-size: 0; }
 
-  .title {
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight-bold);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  .title { font-size: var(--font-size-small); font-weight: var(--font-weight-bold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+  .loading-row { align-items: center; display: flex; gap: var(--space-050); }
+
+  .loading-row,
   .author,
-  .idle-prompt {
-    color: var(--surface-var-on-container);
-    font-size: var(--font-size-xs);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  .idle-prompt { color: var(--surface-var-on-container); font-size: var(--font-size-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .idle-title {
-    flex: none;
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight-medium);
-  }
+  .idle-title { flex: none; font-size: var(--font-size-small); font-weight: var(--font-weight-medium); }
 
-  .idle-prompt {
-    margin-inline-start: auto;
-  }
+  .idle-prompt { margin-inline-start: auto; }
 
-  .actions {
-    align-items: center;
-    display: flex;
-    gap: var(--space-050);
-    justify-content: space-between;
-  }
+  .actions { align-items: center; display: flex; gap: var(--space-050); justify-content: space-between; }
 </style>

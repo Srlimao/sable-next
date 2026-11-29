@@ -251,10 +251,28 @@ where
     };
 
     if let Some(pump) = pump_task {
-        pump.abort();
+        if outcome == StreamOutcome::Finished {
+            let _ = tokio::time::timeout(Duration::from_secs(2), pump).await;
+        } else {
+            pump.abort();
+        }
     }
     if let Some(mut yt) = yt_child {
-        let _ = yt.kill().await;
+        if outcome == StreamOutcome::Finished {
+            if tokio::time::timeout(Duration::from_secs(2), yt.wait())
+                .await
+                .is_err()
+            {
+                let _ = yt.kill().await;
+            }
+        } else {
+            let _ = yt.kill().await;
+        }
+    }
+    if outcome == StreamOutcome::Finished
+        && let Some(ref cookies) = staged_cookies
+    {
+        cookies.persist_back();
     }
     drop(staged_cookies);
     (outcome, frames_sent)

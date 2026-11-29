@@ -220,7 +220,19 @@
     roomName: (roomId) => roomList.byId(roomId)?.name,
   });
   provideCallSession(callSession);
-  const musicSession = new MusicSession({ core, callSession });
+  const musicSession = new MusicSession({
+    core,
+    callSession,
+    onBackgroundError: (code) => {
+      const key =
+        code === 'search_timeout'
+          ? 'music.searchTimeout'
+          : code === 'enqueue_timeout'
+            ? 'music.enqueueTimeout'
+            : 'music.actionFailed';
+      toasts.error(i18n.t(key));
+    },
+  });
   provideMusicSession(musicSession);
   $effect(() => {
     musicSession.trackRoom(callSession.active ? callSession.roomId : null);

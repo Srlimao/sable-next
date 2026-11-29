@@ -2,11 +2,10 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 use tokio::process::Command;
-use url::Url;
 use uuid::Uuid;
 
 use crate::protocol::{MusicTrack, SearchResultItem};
-use crate::ytdlp_parse::YtDlpJson;
+use crate::ytdlp_parse::{YtDlpJson, is_playlist_url, is_youtube_url};
 
 #[derive(Debug, Error)]
 pub(crate) enum ResolveError {
@@ -35,37 +34,27 @@ pub(crate) struct YtDlpResolver {
     pub(crate) max_playlist_items: usize,
 }
 
-pub(crate) fn is_youtube_url(raw: &str) -> bool {
-    let Ok(parsed) = Url::parse(raw.trim()) else {
-        return false;
-    };
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return false;
+struct TempCookieFile {
+    src: PathBuf,
+    temp: PathBuf,
+}
+
+impl TempCookieFile {
+    fn persist_back(&self) {
+        let Ok(bytes) = std::fs::read(&self.temp) else {
+            return;
+        };
+        if bytes.len() >= 100
+            && let Err(error) = std::fs::write(&self.src, &bytes)
+        {
+            tracing::debug!(%error, "could not persist refreshed cookies back to source file");
+        }
     }
-    matches!(
-        parsed.host_str(),
-        Some(
-            "youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com"
-                | "youtu.be" | "youtube-nocookie.com" | "www.youtube-nocookie.com"
-        )
-    )
 }
-
-pub(crate) fn is_playlist_url(raw: &str) -> bool {
-    let Ok(parsed) = Url::parse(raw.trim()) else {
-        return false;
-    };
-    parsed.path() == "/playlist"
-        || parsed
-            .query_pairs()
-            .any(|(k, v)| k == "list" && !v.is_empty())
-}
-
-struct TempCookieFile(PathBuf);
 
 impl Drop for TempCookieFile {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_file(&self.temp);
     }
 }
 
@@ -75,12 +64,12 @@ impl YtDlpResolver {
         if !src.exists() {
             return None;
         }
-        let dst = std::env::temp_dir().join(format!("sable-ytdlp-cookies-{}.txt", Uuid::new_v4()));
-        if let Err(error) = std::fs::copy(src, &dst) {
+        let temp = std::env::temp_dir().join(format!("sable-ytdlp-cookies-{}.txt", Uuid::new_v4()));
+        if let Err(error) = std::fs::copy(src, &temp) {
             tracing::warn!(%error, "failed to copy cookies file to writable temp path");
             return None;
         }
-        Some(TempCookieFile(dst))
+        Some(TempCookieFile { src: src.clone(), temp })
     }
 
     fn base_args(&self, cookie_path: Option<&Path>) -> Vec<String> {
@@ -238,16 +227,20 @@ impl YtDlpResolver {
 
     async fn run_raw(&self, extra_args: &[String], use_cookies: bool) -> Result<Vec<u8>, ResolveError> {
         let staged = use_cookies.then(|| self.stage_writable_cookies()).flatten();
-        let cookie_path = staged.as_ref().map(|file| file.0.as_path());
+        let cookie_path = staged.as_ref().map(|file| file.temp.as_path());
         let mut cmd = Command::new(&self.ytdlp_bin);
         cmd.args(self.base_args(cookie_path))
             .args(extra_args)
             .kill_on_drop(true);
         let output = cmd.output().await?;
-        drop(staged);
         if output.status.success() {
+            if let Some(ref file) = staged {
+                file.persist_back();
+            }
+            drop(staged);
             return Ok(output.stdout);
         }
+        drop(staged);
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         Err(ResolveError::Process(if stderr.is_empty() {
             format!("exit status {}", output.status)
@@ -259,7 +252,8 @@ impl YtDlpResolver {
 
 #[cfg(test)]
 mod tests {
-    use super::{YtDlpResolver, is_playlist_url, is_youtube_url};
+    use super::YtDlpResolver;
+    use crate::ytdlp_parse::{is_playlist_url, is_youtube_url};
 
     #[test]
     fn detects_youtube_and_playlist_urls() {
@@ -274,21 +268,24 @@ mod tests {
     }
 
     #[test]
-    fn stages_writable_cookie_copy_and_cleans_up_on_drop() {
+    fn stages_persists_back_and_cleans_up_cookies() {
         let src = std::env::temp_dir().join(format!("sable-src-cookies-{}.txt", uuid::Uuid::new_v4()));
         std::fs::write(&src, "# Netscape HTTP Cookie File\n").unwrap();
         let resolver = YtDlpResolver {
             ytdlp_bin: "yt-dlp".to_owned(), cookies_file: Some(src.clone()),
             pot_provider_url: None, extra_args: Vec::new(), max_playlist_items: 100,
         };
+        let refreshed = format!("# Netscape HTTP Cookie File\n{}", "cookie\n".repeat(20));
         let staged_path = {
             let staged = resolver.stage_writable_cookies().unwrap();
-            assert_ne!(staged.0, src);
-            assert!(staged.0.exists());
-            staged.0.clone()
+            assert_ne!(staged.temp, src);
+            assert!(staged.temp.exists());
+            std::fs::write(&staged.temp, &refreshed).unwrap();
+            staged.persist_back();
+            staged.temp.clone()
         };
         assert!(!staged_path.exists());
-        assert!(src.exists());
+        assert_eq!(std::fs::read_to_string(&src).unwrap(), refreshed);
         let _ = std::fs::remove_file(&src);
     }
 }

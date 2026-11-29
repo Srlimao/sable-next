@@ -1,7 +1,35 @@
 use serde::Deserialize;
 use uuid::Uuid;
 
+use url::Url;
+
 use crate::protocol::{MusicTrack, SearchResultItem};
+
+pub(crate) fn is_youtube_url(raw: &str) -> bool {
+    let Ok(parsed) = Url::parse(raw.trim()) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    matches!(
+        parsed.host_str(),
+        Some(
+            "youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com"
+                | "youtu.be" | "youtube-nocookie.com" | "www.youtube-nocookie.com"
+        )
+    )
+}
+
+pub(crate) fn is_playlist_url(raw: &str) -> bool {
+    let Ok(parsed) = Url::parse(raw.trim()) else {
+        return false;
+    };
+    parsed.path() == "/playlist"
+        || parsed
+            .query_pairs()
+            .any(|(k, v)| k == "list" && !v.is_empty())
+}
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct YtDlpJson {

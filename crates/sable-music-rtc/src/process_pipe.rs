@@ -18,11 +18,27 @@ pub(crate) struct PlayParams {
     pub(crate) loudnorm_enabled: bool,
 }
 
-pub(crate) struct TempCookieFile(pub(crate) PathBuf);
+pub(crate) struct TempCookieFile {
+    pub(crate) src: PathBuf,
+    pub(crate) temp: PathBuf,
+}
+
+impl TempCookieFile {
+    pub(crate) fn persist_back(&self) {
+        let Ok(bytes) = std::fs::read(&self.temp) else {
+            return;
+        };
+        if bytes.len() >= 100
+            && let Err(error) = std::fs::write(&self.src, &bytes)
+        {
+            tracing::debug!(%error, "could not persist refreshed cookies back to source file");
+        }
+    }
+}
 
 impl Drop for TempCookieFile {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_file(&self.temp);
     }
 }
 
@@ -34,15 +50,18 @@ pub(crate) fn stage_cookies(
     if !src.exists() {
         return None;
     }
-    let dst = std::env::temp_dir().join(format!(
+    let temp = std::env::temp_dir().join(format!(
         "sable-rtc-cookies-{}-{generation}-{attempt}.txt",
         std::process::id()
     ));
-    if let Err(error) = std::fs::copy(src, &dst) {
+    if let Err(error) = std::fs::copy(src, &temp) {
         tracing::warn!(%error, "failed to copy cookies file for worker playback");
         return None;
     }
-    Some(TempCookieFile(dst))
+    Some(TempCookieFile {
+        src: src.to_path_buf(),
+        temp,
+    })
 }
 
 pub(crate) fn spawn_ytdlp_process(
@@ -52,7 +71,7 @@ pub(crate) fn spawn_ytdlp_process(
     let ytdlp_bin = params.ytdlp_bin.as_ref()?;
     let mut cmd = Command::new(ytdlp_bin);
     if let Some(file) = staged_cookies {
-        cmd.args(["--cookies", &file.0.display().to_string()]);
+        cmd.args(["--cookies", &file.temp.display().to_string()]);
     }
     cmd.args(&params.ytdlp_args)
         .stdin(Stdio::null())

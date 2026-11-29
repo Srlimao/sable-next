@@ -1,14 +1,17 @@
 <script lang="ts">
+  import CheckIcon from 'phosphor-svelte/lib/CheckIcon';
   import MagnifyingGlassIcon from 'phosphor-svelte/lib/MagnifyingGlassIcon';
   import PlusIcon from 'phosphor-svelte/lib/PlusIcon';
+  import XIcon from 'phosphor-svelte/lib/XIcon';
 
   import { i18n } from '#lib/i18n.js';
   import Button from '#lib/ui/primitives/Button.svelte';
+  import IconButton from '#lib/ui/primitives/IconButton.svelte';
   import Spinner from '#lib/ui/primitives/Spinner.svelte';
   import TextInput from '#lib/ui/primitives/TextInput.svelte';
 
   import { formatTrackDuration } from './music-protocol.js';
-  import type { MusicSession } from './music-session.svelte.js';
+  import type { MusicErrorCode, MusicSession } from './music-session.svelte.js';
 
   interface Props {
     music: MusicSession;
@@ -16,6 +19,14 @@
 
   let { music }: Props = $props();
   let query = $state('');
+
+  const ERROR_KEYS: Record<MusicErrorCode, string> = {
+    send_failed: 'music.actionFailed',
+    search_timeout: 'music.searchTimeout',
+    enqueue_timeout: 'music.enqueueTimeout',
+  };
+
+  let errorMessage = $derived(music.actionError ? i18n.t(ERROR_KEYS[music.actionError]) : null);
 
   function looksLikeUrl(input: string): boolean {
     return /^https?:\/\//i.test(input.trim());
@@ -34,9 +45,9 @@
     }
   }
 
-  async function pickResult(videoId: string): Promise<void> {
-    if (!music.canControl) return;
-    await music.enqueueVideo(videoId);
+  async function pickResult(videoId: string, title: string): Promise<void> {
+    if (!music.canControl || music.isVideoPending(videoId)) return;
+    await music.enqueueVideo(videoId, title);
   }
 </script>
 
@@ -52,7 +63,7 @@
         type="submit"
         variant="primary"
         size="small"
-        loading={music.searching || music.sending}
+        loading={music.searching || (looksLikeUrl(query) && music.sending)}
         disabled={!query.trim()}
       >
         {#if looksLikeUrl(query)}
@@ -68,16 +79,37 @@
     <p class="locked-hint">{i18n.t('music.lockedHint')}</p>
   {/if}
 
+  {#if music.hasPendingUrlEnqueue && music.active}
+    <div class="searching" role="status">
+      <Spinner small />
+      <span>{i18n.t('music.addingTrack')}</span>
+    </div>
+  {/if}
+
+  {#if errorMessage}
+    <div class="error-banner" role="alert">
+      <span class="error-text">{errorMessage}</span>
+      <IconButton
+        variant="ghost"
+        size="small"
+        label={i18n.t('common.dismiss')}
+        onclick={() => music.dismissError()}
+      >
+        <XIcon weight="bold" />
+      </IconButton>
+    </div>
+  {/if}
+
   {#if music.searching}
     <div class="searching">
       <Spinner />
       <span>{i18n.t('music.searching')}</span>
     </div>
-  {:else if music.searchError}
-    <p class="error" role="alert">{i18n.t('music.searchFailed')}</p>
   {:else if music.searchResults.length > 0}
     <ul class="results">
       {#each music.searchResults as item (item.videoId)}
+        {@const rowPending = music.isVideoPending(item.videoId)}
+        {@const rowQueued = music.isVideoRecentlyQueued(item.videoId)}
         <li class="result-row">
           <img class="thumb" src={item.thumbnailUrl} alt="" loading="lazy" />
           <div class="meta">
@@ -88,17 +120,27 @@
             </span>
           </div>
           <Button
-            variant="secondary"
+            variant={rowQueued ? 'primary' : 'secondary'}
             size="small"
-            disabled={!music.canControl}
-            onclick={() => void pickResult(item.videoId)}
+            loading={rowPending}
+            disabled={!music.canControl || rowPending}
+            onclick={() => void pickResult(item.videoId, item.title)}
           >
-            <PlusIcon />
-            {i18n.t('music.queueButton')}
+            {#if rowPending}
+              {i18n.t('music.adding')}
+            {:else if rowQueued}
+              <CheckIcon weight="bold" />
+              {i18n.t('music.queued')}
+            {:else}
+              <PlusIcon />
+              {i18n.t('music.queueButton')}
+            {/if}
           </Button>
         </li>
       {/each}
     </ul>
+  {:else if music.hasSearched && !errorMessage}
+    <p class="empty-results">{i18n.t('music.noResults')}</p>
   {/if}
 </section>
 
@@ -118,7 +160,8 @@
     min-inline-size: 0;
   }
 
-  .locked-hint {
+  .locked-hint,
+  .empty-results {
     color: var(--surface-var-on-container);
     font-size: var(--font-size-small);
     margin: 0;
@@ -132,10 +175,23 @@
     gap: var(--space-100);
   }
 
-  .error {
+  .error-banner {
+    align-items: center;
+    background: var(--surface-container-high);
+    border-inline-start: 3px solid var(--danger-main);
+    border-radius: var(--radius);
     color: var(--danger-main);
+    display: flex;
     font-size: var(--font-size-small);
-    margin: 0;
+    gap: var(--space-100);
+    justify-content: space-between;
+    padding-block: var(--space-050);
+    padding-inline: var(--space-150) var(--space-050);
+  }
+
+  .error-text {
+    flex: 1;
+    min-inline-size: 0;
   }
 
   .results {

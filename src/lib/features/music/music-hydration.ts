@@ -1,11 +1,16 @@
 import type { CoreClient } from '#lib/core/client.svelte.js';
 import type { CallSession } from '#lib/features/call/call-session.svelte.js';
+import { isRecord } from '#lib/guards.js';
 
+import type { MusicErrorCode } from './music-pending.svelte.js';
 import {
   MUSIC_ACTION_EVENT_TYPE,
+  MUSIC_SEARCH_EVENT_TYPE,
   MUSIC_STATE_EVENT_TYPE,
+  parseMusicSearchResultsEvent,
   parseMusicStateEvent,
   type MusicActionPayload,
+  type MusicSearchResultsEvent,
   type MusicState,
 } from './music-protocol.js';
 
@@ -13,6 +18,7 @@ export interface MusicSessionDeps {
   core: Pick<CoreClient, 'rpc' | 'session' | 'subscribeEvents'>;
   callSession: Pick<CallSession, 'active' | 'roomId'>;
   isModerator?: (roomId: string, userId: string) => boolean;
+  onBackgroundError?: (code: MusicErrorCode) => void;
 }
 
 export interface EnsureBotOptions {
@@ -160,4 +166,80 @@ export async function fetchLatestMusicState(
     }
   }
   return latest;
+}
+
+export function subscribeMusicRoomEvents(
+  core: MusicSessionDeps['core'],
+  roomId: string,
+  callbacks: {
+    onState: (state: MusicState) => void;
+    onSearch: (results: MusicSearchResultsEvent) => void;
+  }
+): () => void {
+  return core.subscribeEvents((event) => {
+    if (event.type !== 'widget_room_event' || !isRecord(event.event)) return;
+    if (event.event.room_id !== roomId) return;
+    if (event.event.type === MUSIC_STATE_EVENT_TYPE) {
+      const parsed = parseMusicStateEvent(event.event);
+      if (parsed) callbacks.onState(parsed);
+    } else if (event.event.type === MUSIC_SEARCH_EVENT_TYPE) {
+      const parsed = parseMusicSearchResultsEvent(event.event);
+      if (parsed) callbacks.onSearch(parsed);
+    }
+  });
+}
+
+export async function hydrateMusicRoom(
+  core: MusicSessionDeps['core'],
+  roomId: string,
+  callbacks: {
+    isActiveRoom: () => boolean;
+    onOwnModerator: (isMod: boolean) => void;
+    onState: (state: MusicState) => void;
+  }
+): Promise<void> {
+  if ('members' in core.rpc) {
+    void core.rpc.members
+      .permissions({ room_id: roomId })
+      .then((perms) => {
+        if (callbacks.isActiveRoom()) callbacks.onOwnModerator(perms.own_power_level >= 50);
+      })
+      .catch(() => {});
+  }
+  try {
+    const latest = await fetchLatestMusicState(core.rpc, roomId);
+    if (callbacks.isActiveRoom() && latest) callbacks.onState(latest);
+  } catch (error) {
+    console.debug('[sable music] failed to hydrate music state', error);
+  }
+}
+
+export async function dispatchMusicAction(opts: {
+  core: MusicSessionDeps['core'];
+  roomId: string;
+  payload: Omit<MusicActionPayload, 'v'>;
+  botPresent: boolean;
+  effectiveBotUserId: string | null;
+  waitForState: (ms: number) => Promise<boolean>;
+  isCancelled: () => boolean;
+}): Promise<boolean> {
+  try {
+    const needsBot = (opts.payload.action === 'enqueue' || opts.payload.action === 'search') && !opts.botPresent;
+    const targetBot = needsBot ? opts.effectiveBotUserId : null;
+    if (targetBot) {
+      await ensureMusicBotInRoom({
+        rpc: opts.core.rpc,
+        roomId: opts.roomId,
+        botUserId: targetBot,
+        waitForState: opts.waitForState,
+        isCancelled: opts.isCancelled,
+      });
+      if (opts.isCancelled()) return false;
+    }
+    await sendMusicActionEvent(opts.core.rpc, opts.roomId, opts.payload);
+    return true;
+  } catch (error) {
+    console.warn('[sable music] failed to send music action', error);
+    return false;
+  }
 }
