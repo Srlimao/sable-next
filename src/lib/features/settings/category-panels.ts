@@ -10,6 +10,7 @@ import AppIconSettings from '#lib/features/settings/AppIconSettings.svelte';
 import CallCompatibilityDebug from '#lib/features/settings/CallCompatibilityDebug.svelte';
 import CallDeviceSettings from '#lib/features/call/CallDeviceSettings.svelte';
 import CallServiceSettings from '#lib/features/call/CallServiceSettings.svelte';
+import MicrophoneNoiseGateSettings from '#lib/features/call/MicrophoneNoiseGateSettings.svelte';
 import VoiceOverlaySettings from '#lib/features/call/VoiceOverlaySettings.svelte';
 import ComposerButtons from '#lib/features/settings/ComposerButtons.svelte';
 import ComposerEnterSetting from '#lib/features/settings/ComposerEnterSetting.svelte';
@@ -71,6 +72,7 @@ export const panelComponents: Partial<Record<string, Component>> = {
   'push-gateway': PushGateway,
   'notification-troubleshoot': NotificationTroubleshooter,
   'call-devices': CallDeviceSettings,
+  'call-noise-gate': MicrophoneNoiseGateSettings,
   'call-service': CallServiceSettings,
   'call-overlay': VoiceOverlaySettings,
   'call-compat': CallCompatibilityDebug,

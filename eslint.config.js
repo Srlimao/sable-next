@@ -134,7 +134,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/lib/platform/*-worklet.js'],
+    files: ['src/lib/**/*-worklet.js'],
     languageOptions: { globals: { ...globals.audioWorklet } },
   },
   {

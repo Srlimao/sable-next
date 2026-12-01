@@ -216,6 +216,28 @@ export const settingsPanels: Record<string, SettingsPanelDefinition[]> = {
       ]),
     },
     {
+      id: 'call-noise-gate',
+      section: 'microphone',
+      supported: () => !hasNativeCalls(),
+      targets: targets(
+        [
+          ['call-noise-gate', 'settings.noiseGate', 'settings.noiseGateHint'],
+          [
+            'call-noise-gate-thresholds',
+            'settings.noiseGateOpenDb',
+            'settings.noiseGateOpenDbHint',
+          ],
+          [
+            'call-noise-gate-detect-range',
+            'settings.noiseGateDetectLowHz',
+            'settings.noiseGateDetectRangeHint',
+          ],
+          ['call-noise-gate-envelope', 'settings.noiseGateAttackMs'],
+        ],
+        { terms: ['settings.terms.noiseGate'] }
+      ),
+    },
+    {
       id: 'call-compat',
       section: 'call-compat',
       targets: targets([

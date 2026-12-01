@@ -138,15 +138,21 @@
       };
       source.connect(gain).connect(context.destination);
       filtered.set(element, graph);
-      void context
-        .resume()
-        .then(() => {
-          if (filtered.get(element) !== graph) return;
-          graph.live = true;
-          element.muted = true;
-          refresh(element);
-        })
-        .catch(ignoreError);
+      if (context.state === 'running') {
+        graph.live = true;
+        element.muted = true;
+        refresh(element);
+      } else {
+        void context
+          .resume()
+          .then(() => {
+            if (filtered.get(element) !== graph) return;
+            graph.live = true;
+            element.muted = true;
+            refresh(element);
+          })
+          .catch(ignoreError);
+      }
       if (!currentBank) return;
       currentBank
         .create()

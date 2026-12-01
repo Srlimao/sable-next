@@ -39,6 +39,7 @@ import type {
 import { idleTransportState, ignoreError, ScreenAudioError } from './call-transport';
 import { MatrixKeyProvider } from './key-provider';
 import { followMicrophoneVolume } from './microphone-volume.svelte';
+import { followNoiseGateSettings } from './noise-gate.svelte';
 import { createMicrophoneProcessor, microphoneProcessing } from './voice-filter';
 import { createVoiceActivity } from './voice-activity';
 import {
@@ -72,6 +73,25 @@ const trackOf = (publication: TrackPublication | undefined): CallTrack | undefin
     subscribed: publication.isSubscribed,
   };
 
+const isVoicePublication = (publication: TrackPublication): boolean =>
+  publication.source !== Track.Source.ScreenShareAudio &&
+  (publication.source === Track.Source.Microphone || publication.kind === Track.Kind.Audio);
+
+const microphonePublicationOf = (
+  participant: LocalParticipant | RemoteParticipant
+): TrackPublication | undefined => {
+  const direct = participant.getTrackPublication(Track.Source.Microphone);
+  if (direct) return direct;
+  const audioPubs = (
+    participant as { audioTrackPublications?: ReadonlyMap<string, TrackPublication> }
+  ).audioTrackPublications;
+  if (!audioPubs) return undefined;
+  for (const publication of audioPubs.values()) {
+    if (isVoicePublication(publication)) return publication;
+  }
+  return undefined;
+};
+
 const participantOf = (
   participant: LocalParticipant | RemoteParticipant,
   speaking = participant.isSpeaking
@@ -80,7 +100,7 @@ const participantOf = (
   camera: trackOf(participant.getTrackPublication(Track.Source.Camera)),
   screenShare: trackOf(participant.getTrackPublication(Track.Source.ScreenShare)),
   screenShareAudio: trackOf(participant.getTrackPublication(Track.Source.ScreenShareAudio)),
-  microphone: trackOf(participant.getTrackPublication(Track.Source.Microphone)),
+  microphone: trackOf(microphonePublicationOf(participant)),
   connectionQuality: qualityOf(participant.connectionQuality),
   speaking,
 });
@@ -354,9 +374,24 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
 
   /* Audio the server was told not to send cannot be measured here, so use its speaking state. */
   const speakingOf = (participant: LocalParticipant | RemoteParticipant): boolean =>
-    (participant.getTrackPublication(Track.Source.Microphone)?.isEnabled === false
+    (microphonePublicationOf(participant)?.isEnabled === false
       ? undefined
       : voiceActivity.speaking(participant.identity)) ?? participant.isSpeaking;
+
+  const watchRemoteAudio = (): void => {
+    for (const participant of room.remoteParticipants.values()) {
+      const audioPubs = (
+        participant as { audioTrackPublications?: ReadonlyMap<string, TrackPublication> }
+      ).audioTrackPublications;
+      if (!audioPubs) continue;
+      for (const publication of audioPubs.values()) {
+        if (isVoicePublication(publication) && publication.isSubscribed && publication.track) {
+          voiceActivity.watch(participant.identity, publication.track);
+          break;
+        }
+      }
+    }
+  };
 
   const syncParticipants = (): void => {
     const participants = [...room.remoteParticipants.values()].map((participant) =>
@@ -371,15 +406,28 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
   };
 
   let microphoneTrack: LocalAudioTrack | null = null;
+  let microphoneHasGate = false;
   const attaching = new WeakSet<LocalAudioTrack>();
-  const attachMicrophone = async (track: LocalAudioTrack, filtered: boolean): Promise<void> => {
-    if (track.getProcessor() || attaching.has(track)) return;
+  const attachMicrophone = async (
+    track: LocalAudioTrack,
+    filtered: boolean,
+    noiseGate = preferences.microphoneNoiseGate
+  ): Promise<void> => {
+    if ((track.getProcessor() && (!noiseGate || microphoneHasGate)) || attaching.has(track)) return;
     attaching.add(track);
-    const processor = createMicrophoneProcessor(filtered);
+    const processor = noiseGate
+      ? createMicrophoneProcessor(filtered, { noiseGate: true })
+      : createMicrophoneProcessor(filtered);
     try {
-      await step(filtered ? 'call.microphone.filter' : 'call.microphone.volume', () =>
-        track.setProcessor(processor)
+      await step(
+        filtered
+          ? 'call.microphone.filter'
+          : noiseGate
+            ? 'call.microphone.gate'
+            : 'call.microphone.volume',
+        () => track.setProcessor(processor)
       );
+      if (microphoneTrack === track) microphoneHasGate = noiseGate;
       return;
     } catch {
       void processor.destroy().catch(ignoreError);
@@ -388,10 +436,15 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
     }
     if (!filtered) return;
     void track.applyConstraints({ noiseSuppression: true }).catch(ignoreError);
-    if (preferences.microphoneVolume !== 1) await attachMicrophone(track, false);
+    if (preferences.microphoneVolume !== 1 || noiseGate)
+      await attachMicrophone(track, false, noiseGate);
   };
   const stopMicrophoneVolume = followMicrophoneVolume((volume) => {
     if (volume !== 1 && microphoneTrack) void attachMicrophone(microphoneTrack, false);
+  });
+  const stopNoiseGate = followNoiseGateSettings((settings) => {
+    if (settings.enabled && microphoneTrack && !microphoneHasGate)
+      void attachMicrophone(microphoneTrack, filterMicrophone, true);
   });
 
   const syncLocal = (): void => {
@@ -423,18 +476,25 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
     .on(RoomEvent.LocalTrackPublished, syncLocal)
     .on(RoomEvent.LocalTrackUnpublished, syncLocal)
     .on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
-      if (publication.source === Track.Source.Microphone)
-        voiceActivity.watch(participant.identity, track);
+      if (isVoicePublication(publication)) voiceActivity.watch(participant.identity, track);
     })
     .on(RoomEvent.TrackUnsubscribed, (_track, publication, participant) => {
-      if (publication.source === Track.Source.Microphone)
+      if (!isVoicePublication(publication)) return;
+      const remaining = microphonePublicationOf(participant);
+      if (remaining?.isSubscribed && remaining.track && remaining !== publication) {
+        voiceActivity.watch(participant.identity, remaining.track);
+      } else {
         voiceActivity.unwatch(participant.identity);
+      }
     })
     .on(RoomEvent.LocalTrackUnpublished, (publication) => {
       if (publication.source === Track.Source.Microphone)
         voiceActivity.unwatch(room.localParticipant.identity);
       if (publication.source === Track.Source.ScreenShare) void stopSharingAudio();
-      if (publication.track === microphoneTrack) microphoneTrack = null;
+      if (publication.track === microphoneTrack) {
+        microphoneTrack = null;
+        microphoneHasGate = false;
+      }
     })
     .on(RoomEvent.TrackMuted, syncLocal)
     .on(RoomEvent.TrackUnmuted, syncLocal)
@@ -446,6 +506,7 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
       event('call.connection.signal_reconnecting');
     })
     .on(RoomEvent.Reconnected, () => {
+      watchRemoteAudio();
       publish({ connection: 'connected' });
       event('call.connection.reconnected');
     })
@@ -496,8 +557,13 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
       if (!(track instanceof LocalAudioTrack)) return;
       if (publication.source !== Track.Source.Microphone) return;
       microphoneTrack = track;
+      microphoneHasGate = false;
       voiceActivity.watch(room.localParticipant.identity, track);
-      if (filterMicrophone || preferences.microphoneVolume !== 1)
+      if (
+        filterMicrophone ||
+        preferences.microphoneVolume !== 1 ||
+        preferences.microphoneNoiseGate
+      )
         void attachMicrophone(track, filterMicrophone);
     })
     .on(RoomEvent.LocalAudioSilenceDetected, () => {
@@ -564,6 +630,7 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
 
       if (room.state !== ConnectionState.Connected) throw new Error('transport-not-connected');
 
+      watchRemoteAudio();
       publish({ connection: 'connected' });
       syncParticipants();
       syncLocal();
@@ -660,6 +727,7 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
     disconnect: async () => {
       disposed = true;
       stopMicrophoneVolume();
+      stopNoiseGate();
       voiceActivity.dispose();
       healthGeneration += 1;
       if (healthTimer) clearTimeout(healthTimer);

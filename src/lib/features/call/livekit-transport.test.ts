@@ -1274,3 +1274,109 @@ test('publishes the local participant so the call can render a self view', async
   expect(transport.getState().participants).toHaveLength(0);
   await transport.disconnect();
 });
+
+test('attaches the noise gate processor on join when enabled', async () => {
+  const prevGate = preferences.microphoneNoiseGate;
+  vi.spyOn(voiceFilter, 'microphoneProcessing').mockReturnValue({
+    filter: false,
+    constraints: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  const processor = {
+    name: 'noise-gate',
+    init: vi.fn(() => Promise.resolve()),
+    restart: vi.fn(() => Promise.resolve()),
+    destroy: vi.fn(() => Promise.resolve()),
+  };
+  const create = vi.spyOn(voiceFilter, 'createMicrophoneProcessor').mockReturnValue(processor);
+  const makeTrack = () =>
+    Object.assign(Object.create(LocalAudioTrack.prototype) as LocalAudioTrack, {
+      getProcessor: vi.fn(() => undefined),
+      setProcessor: vi.fn(() => Promise.resolve()),
+    });
+  const { room } = roomFixture();
+  const transport = createLivekitTransport({ encryptMedia: false, createRoom: () => room });
+
+  try {
+    preferences.microphoneNoiseGate = false;
+    const bypassed = makeTrack();
+    room.emit(RoomEvent.LocalTrackPublished, { track: bypassed, source: Track.Source.Microphone });
+    expect(create).not.toHaveBeenCalled();
+
+    preferences.microphoneNoiseGate = true;
+    const gated = makeTrack();
+    room.emit(RoomEvent.LocalTrackPublished, { track: gated, source: Track.Source.Microphone });
+    await vi.waitFor(() => {
+      expect(gated.setProcessor).toHaveBeenCalledWith(processor);
+    });
+    expect(create).toHaveBeenCalledWith(false, { noiseGate: true });
+  } finally {
+    preferences.microphoneNoiseGate = prevGate;
+    await transport.disconnect();
+  }
+});
+
+test('tracks voice activity and mic state for non-screenshare audio tracks with unknown source', async () => {
+  let hidden = false;
+  vi.stubGlobal('document', {
+    get hidden() {
+      return hidden;
+    },
+  });
+  let sample = 0;
+  const analyser = {
+    fftSize: 2048,
+    getFloatTimeDomainData: (buf: Float32Array) => buf.fill(sample),
+    disconnect: vi.fn(),
+  };
+  const sourceNode = { connect: vi.fn(), disconnect: vi.fn() };
+  vi.stubGlobal(
+    'AudioContext',
+    vi.fn(function () {
+      return {
+        state: 'running',
+        createAnalyser: () => analyser,
+        createMediaStreamSource: () => sourceNode,
+        suspend: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      };
+    })
+  );
+  vi.stubGlobal('MediaStream', vi.fn());
+  vi.useFakeTimers();
+
+  const { room } = roomFixture();
+  const track = { mediaStreamTrack: {} as MediaStreamTrack };
+  const unknownVoicePub = {
+    trackSid: 'audio-unknown',
+    kind: Track.Kind.Audio,
+    source: Track.Source.Unknown,
+    isMuted: false,
+    isSubscribed: true,
+    isEnabled: true,
+    track,
+  };
+  room.remoteParticipants.set('@echo:example.test:DEV', {
+    identity: '@echo:example.test:DEV',
+    connectionQuality: 0,
+    isSpeaking: false,
+    audioTrackPublications: new Map([['pub-1', unknownVoicePub]]),
+    getTrackPublication: vi.fn(() => undefined),
+  } as never);
+
+  const transport = createLivekitTransport({ encryptMedia: false, createRoom: () => room });
+  try {
+    await transport.connect(connectOptions);
+    expect(transport.getState().participants[0]?.microphone).toEqual({
+      id: 'audio-unknown',
+      muted: false,
+      subscribed: true,
+    });
+
+    sample = 0.01;
+    await vi.advanceTimersByTimeAsync(150);
+    expect(transport.getState().participants[0]?.speaking).toBe(true);
+    hidden = false;
+  } finally {
+    await transport.disconnect();
+  }
+});

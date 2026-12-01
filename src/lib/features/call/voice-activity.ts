@@ -1,9 +1,10 @@
 import { ignoreError } from './call-transport';
 
-export const SPEAKING_LEVEL = 0.08;
-export const SPEAKING_ATTACK_MS = 60;
+export const SPEAKING_LEVEL = 0.016;
+export const SPEAKING_CLOSE_LEVEL = 0.01;
+export const SPEAKING_ATTACK_MS = 40;
 export const SPEAKING_RELEASE_MS = 300;
-const POLL_MS = 60;
+const POLL_MS = 40;
 
 export const levelOf = (samples: Float32Array): number => {
   let sum = 0;
@@ -15,7 +16,8 @@ export function voiceGate(): (level: number, now: number) => boolean {
   let speaking = false;
   let since: number | undefined;
   return (level, now) => {
-    if (level > SPEAKING_LEVEL === speaking) {
+    const active = speaking ? level >= SPEAKING_CLOSE_LEVEL : level > SPEAKING_LEVEL;
+    if (active === speaking) {
       since = undefined;
       return speaking;
     }
@@ -103,7 +105,7 @@ export function createVoiceActivity(onChange: () => void): VoiceActivity {
       context ??= new AudioContext();
       if (context.state === 'suspended') void context.resume().catch(ignoreError);
       const analyser = context.createAnalyser();
-      analyser.fftSize = 256;
+      analyser.fftSize = 2048;
       const watch: Watch = {
         source,
         analyser,
@@ -124,6 +126,7 @@ export function createVoiceActivity(onChange: () => void): VoiceActivity {
     unwatch,
     // Some engines never feed remote WebRTC audio to Web Audio.
     speaking: (identity) => {
+      if (typeof document !== 'undefined' && document.hidden) return undefined;
       const watch = watched.get(identity);
       return watch?.heard ? watch.speaking : undefined;
     },

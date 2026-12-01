@@ -210,3 +210,50 @@ test('scales the published microphone by the volume preference without the voice
     preferences.microphoneVolume = previous;
   }
 });
+
+test('wires the manual noise gate worklet and updates settings live', async () => {
+  const { preferences } = await import('#lib/settings/preferences.svelte.js');
+  const prevEnabled = preferences.microphoneNoiseGate;
+  const prevOpen = preferences.microphoneGateOpenDb;
+  const prevLowHz = preferences.microphoneGateDetectLowHz;
+  preferences.microphoneNoiseGate = true;
+  preferences.microphoneGateOpenDb = -30;
+  preferences.microphoneGateDetectLowHz = 120;
+
+  const gatePort = { postMessage: vi.fn(), onmessage: null as unknown };
+  const gateNode = {
+    port: gatePort,
+    connect: vi.fn((target: AudioNode) => target),
+    disconnect: vi.fn(),
+  };
+  vi.stubGlobal(
+    'AudioWorkletNode',
+    vi.fn(function () {
+      return gateNode;
+    })
+  );
+
+  const { createMicrophoneProcessor } = await import('./voice-filter');
+  const processor = createMicrophoneProcessor(false, { noiseGate: true });
+  try {
+    await processor.init(options({} as MediaStreamTrack));
+    const { context, source, gain, destination, output } = contexts[0];
+
+    expect(processor.name).toBe('noise-gate');
+    expect(context.audioWorklet.addModule).toHaveBeenCalledOnce();
+    expect(source.connect).toHaveBeenCalledWith(gateNode);
+    expect(gateNode.connect).toHaveBeenCalledWith(gain);
+    expect(gain.connect).toHaveBeenCalledWith(destination);
+    expect(processor.processedTrack).toBe(output);
+    expect(gatePort.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'config', openDb: -30, detectLowHz: 120 })
+    );
+  } finally {
+    await processor.destroy();
+    expect(gateNode.disconnect).toHaveBeenCalledOnce();
+    expect(gatePort.postMessage).toHaveBeenCalledWith({ type: 'meter', enabled: false });
+    preferences.microphoneNoiseGate = prevEnabled;
+    preferences.microphoneGateOpenDb = prevOpen;
+    preferences.microphoneGateDetectLowHz = prevLowHz;
+  }
+});

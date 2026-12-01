@@ -6,6 +6,12 @@ import simdUrl from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url';
 import { preferences } from '#lib/settings/preferences.svelte.js';
 import { ignoreError } from './call-transport';
 import { followMicrophoneVolume } from './microphone-volume.svelte';
+import {
+  createNoiseGateNode,
+  followNoiseGateSettings,
+  readNoiseGateSettings,
+  type NoiseGateNodeHandle,
+} from './noise-gate.svelte';
 
 const SAMPLE_RATE = 48000;
 
@@ -76,20 +82,26 @@ export function createVoiceFilterBank(): VoiceFilterBank {
 }
 
 export function createMicrophoneProcessor(
-  filtered: boolean
+  filtered: boolean,
+  options?: { noiseGate?: boolean }
 ): TrackProcessor<Track.Kind.Audio, AudioProcessorOptions> {
+  const useNoiseGate = options?.noiseGate ?? false;
   let bank: VoiceFilterBank | undefined;
   let source: MediaStreamAudioSourceNode | undefined;
   let filter: RnnoiseWorkletNode | undefined;
+  let gate: NoiseGateNodeHandle | undefined;
   let gain: GainNode | undefined;
   let destination: MediaStreamAudioDestinationNode | undefined;
+  let stopGate: (() => void) | undefined;
   let stopVolume: (() => void) | undefined;
 
   const cleanup = (): void => {
+    stopGate?.();
     stopVolume?.();
     source?.disconnect();
     filter?.destroy();
     filter?.disconnect();
+    gate?.destroy();
     gain?.disconnect();
     destination?.stream.getTracks().forEach((track) => {
       track.stop();
@@ -98,8 +110,10 @@ export function createMicrophoneProcessor(
     bank = undefined;
     source = undefined;
     filter = undefined;
+    gate = undefined;
     gain = undefined;
     destination = undefined;
+    stopGate = undefined;
     stopVolume = undefined;
     processor.processedTrack = undefined;
   };
@@ -117,6 +131,19 @@ export function createMicrophoneProcessor(
       }
       filter = node;
       const { context } = currentBank;
+      const gateNode = useNoiseGate
+        ? await createNoiseGateNode(context, readNoiseGateSettings())
+        : undefined;
+      if (bank !== currentBank) {
+        gateNode?.destroy();
+        return;
+      }
+      gate = gateNode;
+      if (gateNode) {
+        stopGate = followNoiseGateSettings((settings) => {
+          gateNode.update(settings);
+        });
+      }
       const volume = context.createGain();
       gain = volume;
       stopVolume = followMicrophoneVolume((value) => {
@@ -124,7 +151,10 @@ export function createMicrophoneProcessor(
       });
       destination = context.createMediaStreamDestination();
       source = context.createMediaStreamSource(new MediaStream([track]));
-      (filter ? source.connect(filter) : source).connect(volume).connect(destination);
+      let head: AudioNode = source;
+      if (filter) head = head.connect(filter);
+      if (gate) head = head.connect(gate.node);
+      head.connect(volume).connect(destination);
       await context.resume();
       if (bank === currentBank) processor.processedTrack = destination.stream.getAudioTracks()[0];
     } catch (error) {
@@ -134,7 +164,7 @@ export function createMicrophoneProcessor(
   };
 
   const processor: TrackProcessor<Track.Kind.Audio, AudioProcessorOptions> = {
-    name: filtered ? 'rnnoise' : 'microphone-volume',
+    name: filtered ? 'rnnoise' : useNoiseGate ? 'noise-gate' : 'microphone-volume',
     init,
     restart: init,
     destroy: () => {
