@@ -66,6 +66,7 @@ import { writeDownload } from './downloads';
 import { shareFile } from './share';
 import { readThemeFile } from './theme-files';
 import * as screenAudio from './screen-audio';
+import { PlayTogetherManager } from './play-together';
 import { available as screenAudioAvailable } from './audiofox';
 import { screenShareStreams } from './screen-share';
 import { initSentry, setTelemetryConsent } from './sentry';
@@ -95,6 +96,18 @@ const voiceOverlay = new VoiceOverlayManager({
   onAction: (action) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('sable-voice-overlay-action', action);
+    }
+  },
+});
+const playTogether = new PlayTogetherManager({
+  onRumble: (rumble) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('sable-play-together-rumble', rumble);
+    }
+  },
+  onInstallProgress: (progress) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('sable-play-together-install-progress', progress);
     }
   },
 });
@@ -185,6 +198,9 @@ if (settings.hardwareAcceleration && settings.hardwareVideoDecode) {
 setFeatures(enabledFeatures, [
   'HardwareMediaKeyHandling',
   'MediaSessionService',
+  ...(process.platform === 'win32'
+    ? ['EnableWindowsGamingInputDataFetcher', 'EnableWindowsGameInputDataFetcher']
+    : []),
   ...(isFreedesktop ? ['WaylandWpColorManagerV1'] : []),
 ]);
 if (!settings.smoothScrolling) app.commandLine.appendSwitch('disable-smooth-scrolling');
@@ -613,6 +629,7 @@ function validOverlayAction(value: unknown): value is VoiceOverlayAction {
     action.type === 'toggle-mute' ||
     action.type === 'toggle-deafen' ||
     action.type === 'hang-up' ||
+    action.type === 'revoke-controllers' ||
     action.type === 'lock'
   ) {
     return true;
@@ -629,6 +646,42 @@ function validOverlayAction(value: unknown): value is VoiceOverlayAction {
 ipcMain.handle('sable-voice-overlay-apps', (event) => {
   if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) return [];
   return voiceOverlay.listRunningApps();
+});
+
+ipcMain.handle('sable-play-together-status', (event) => {
+  if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) {
+    return 'unsupported';
+  }
+  return playTogether.getDriverStatus();
+});
+
+ipcMain.handle('sable-play-together-install', (event) => {
+  if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) {
+    throw new Error('Invalid origin');
+  }
+  return playTogether.installDriver();
+});
+
+ipcMain.handle('sable-play-together-plug-slot', (event, slot: unknown) => {
+  if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) {
+    throw new Error('Invalid origin');
+  }
+  playTogether.plugSlot(slot);
+});
+
+ipcMain.handle('sable-play-together-unplug-slot', (event, slot: unknown) => {
+  if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) return;
+  playTogether.unplugSlot(slot);
+});
+
+ipcMain.handle('sable-play-together-unplug-all', (event) => {
+  if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) return;
+  playTogether.unplugAll();
+});
+
+ipcMain.on('sable-play-together-report', (event, slot: unknown, report: unknown) => {
+  if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) return;
+  playTogether.injectReport(slot, report);
 });
 
 ipcMain.on('sable-voice-overlay-config', (event, rawConfig: unknown, shortcutLabel: unknown) => {
@@ -739,6 +792,7 @@ function createWindow(): BrowserWindow {
         ...(screenAudioAvailable ? ['--sable-screen-audio'] : []),
         ...(autostartAvailable() ? ['--sable-autostart'] : []),
         ...(voiceOverlay.available ? ['--sable-voice-overlay'] : []),
+        ...(playTogether.available ? ['--sable-play-together-host'] : []),
       ],
     },
   });
@@ -841,12 +895,14 @@ function createWindow(): BrowserWindow {
     pageListening = false;
     cancelPicks();
     screenAudio.stop();
+    playTogether.unplugAll();
     callShortcuts.stop();
     voiceOverlay.stop();
     desktopTray.setCallState('idle', null);
   });
   window.webContents.on('render-process-gone', (_event, details) => {
     screenAudio.stop();
+    playTogether.unplugAll();
     callShortcuts.stop();
     voiceOverlay.stop();
     desktopTray.setCallState('idle', null);
@@ -1104,6 +1160,7 @@ if (!app.requestSingleInstanceLock()) {
       quitting = true;
       callShortcuts.stop();
       voiceOverlay.stop();
+      playTogether.stop();
       screenAudio.stop();
       if (mainWindow && !mainWindow.isDestroyed()) rememberWindowState(mainWindow);
       persistWindowState();

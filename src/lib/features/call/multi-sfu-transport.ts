@@ -3,6 +3,7 @@ import QuickLRU from 'quick-lru';
 import type { CallTelemetry } from './call-telemetry';
 import type {
   CallBackendGrant,
+  CallDataPacket,
   CallEncryptionKey,
   CallParticipant,
   CallTransport,
@@ -31,7 +32,9 @@ export function createMultiSfuTransport(
 ): CallTransport {
   const transports = new Map<string, LivekitTransport>();
   const unsubscribes = new Map<string, () => void>();
+  const dataUnsubscribes = new Map<string, () => void>();
   const listeners = new Set<(state: CallTransportState) => void>();
+  const dataListeners = new Set<(packet: CallDataPacket) => void>();
   const keys = new QuickLRU<string, CallEncryptionKey>({ maxSize: MAX_CACHED_KEYS });
   let publisherId: string | undefined;
   let microphoneEnabled = false;
@@ -76,6 +79,8 @@ export function createMultiSfuTransport(
     transports.delete(backendId);
     unsubscribes.get(backendId)?.();
     unsubscribes.delete(backendId);
+    dataUnsubscribes.get(backendId)?.();
+    dataUnsubscribes.delete(backendId);
     await transport.disconnect().catch(ignoreError);
   };
 
@@ -88,6 +93,8 @@ export function createMultiSfuTransport(
         transports.delete(backendId);
         unsubscribes.get(backendId)?.();
         unsubscribes.delete(backendId);
+        dataUnsubscribes.get(backendId)?.();
+        dataUnsubscribes.delete(backendId);
         await transport.disconnect().catch(ignoreError);
         markUnreachable(backendId);
       });
@@ -140,7 +147,19 @@ export function createMultiSfuTransport(
       transports.delete(backend.id);
       unsubscribes.get(backend.id)?.();
       unsubscribes.delete(backend.id);
+      dataUnsubscribes.get(backend.id)?.();
+      dataUnsubscribes.delete(backend.id);
     };
+    const offData = transport.onDataReceived?.((packet) => {
+      for (const listener of dataListeners) {
+        try {
+          listener({ ...packet, backendId: backend.id });
+        } catch (error) {
+          console.warn('[sable call] multi-sfu data listener failed', error);
+        }
+      }
+    });
+    if (offData) dataUnsubscribes.set(backend.id, offData);
     let connected = false;
     unsubscribes.set(
       backend.id,
@@ -210,6 +229,8 @@ export function createMultiSfuTransport(
           transports.delete(id);
           unsubscribes.get(id)?.();
           unsubscribes.delete(id);
+          dataUnsubscribes.get(id)?.();
+          dataUnsubscribes.delete(id);
           await transport.disconnect();
         })
     );
@@ -259,6 +280,8 @@ export function createMultiSfuTransport(
       transports.clear();
       for (const unsubscribe of unsubscribes.values()) unsubscribe();
       unsubscribes.clear();
+      for (const unsubscribe of dataUnsubscribes.values()) unsubscribe();
+      dataUnsubscribes.clear();
       publish();
       const failure = results.find(
         (result): result is PromiseRejectedResult => result.status === 'rejected'
@@ -284,6 +307,14 @@ export function createMultiSfuTransport(
       listeners.add(listener);
       listener(state);
       return () => listeners.delete(listener);
+    },
+    publishData: async (payload, options) => {
+      if (disposed) return;
+      await transports.get(publisherId ?? '')?.publishData?.(payload, options);
+    },
+    onDataReceived: (listener) => {
+      dataListeners.add(listener);
+      return () => dataListeners.delete(listener);
     },
     getState: () => ({ ...state, participants: [...state.participants] }),
     capabilities: {

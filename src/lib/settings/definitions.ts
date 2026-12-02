@@ -495,6 +495,7 @@ const SETTINGS = {
   alwaysShowCallButton: toggle(false, { account: true }),
   callScreenPreview: toggle(true, { account: true }),
   callHideParticipantsWhenSharing: toggle(false, { account: true, device: true }),
+  callPlayTogetherRumble: toggle(true, { account: true }),
   callMode: choice(CALL_MODES, 'auto'),
   callServiceUrl: text(''),
   incomingCallSound: toggle(true, { account: true }),

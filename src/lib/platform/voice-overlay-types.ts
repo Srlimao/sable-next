@@ -29,6 +29,7 @@ export interface VoiceOverlayParticipant {
   muted: boolean;
   deafened: boolean;
   local: boolean;
+  controllerSlot?: number;
 }
 
 export interface VoiceOverlayConfig {
@@ -47,6 +48,7 @@ export interface VoiceOverlayState {
   inCall: boolean;
   microphoneEnabled: boolean;
   deafened: boolean;
+  activeControllers?: number;
   participants: VoiceOverlayParticipant[];
 }
 
@@ -54,6 +56,7 @@ export type VoiceOverlayAction =
   | { type: 'toggle-mute' }
   | { type: 'toggle-deafen' }
   | { type: 'hang-up' }
+  | { type: 'revoke-controllers' }
   | { type: 'lock' }
   | { type: 'move'; anchorX: number; anchorY: number };
 

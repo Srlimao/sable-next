@@ -38,6 +38,8 @@
     screenVolumeKey,
     setParticipantVolume,
   } from './participant-volumes.svelte.js';
+  import PlayTogetherGuestControls from './play-together/PlayTogetherGuestControls.svelte';
+  import type { PlayTogetherSession } from './play-together/play-together-session.svelte.js';
 
   interface Props {
     participant: CallParticipant;
@@ -54,6 +56,7 @@
     watchingScreen?: boolean;
     onWatchScreen?: () => void;
     onVolumeChange?: (identity: string, volume: number) => void;
+    playTogether?: PlayTogetherSession;
   }
 
   let {
@@ -71,6 +74,7 @@
     watchingScreen = false,
     onWatchScreen,
     onVolumeChange,
+    playTogether,
   }: Props = $props();
 
   function applyVolume(next: number): void {
@@ -253,6 +257,10 @@
         {i18n.t('call.stopWatching')}
       </Button>
     </div>
+  {/if}
+
+  {#if screen && videoOn && !participant.local && playTogether}
+    <PlayTogetherGuestControls {playTogether} hostIdentity={participant.identity} />
   {/if}
 
   <div class="actions">

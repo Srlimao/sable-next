@@ -3,6 +3,7 @@
   import CornersInIcon from 'phosphor-svelte/lib/CornersInIcon';
   import CornersOutIcon from 'phosphor-svelte/lib/CornersOutIcon';
   import EyeSlashIcon from 'phosphor-svelte/lib/EyeSlashIcon';
+  import GameControllerIcon from 'phosphor-svelte/lib/GameControllerIcon';
   import LockIcon from 'phosphor-svelte/lib/LockSimpleIcon';
   import MicrophoneSlashIcon from 'phosphor-svelte/lib/MicrophoneSlashIcon';
   import MonitorArrowUpIcon from 'phosphor-svelte/lib/MonitorArrowUpIcon';
@@ -57,6 +58,7 @@
   import { callFullscreen } from './call-fullscreen.svelte.js';
   import { isMusicBotUserId } from '#lib/features/music/music-bot-identity.js';
   import { maybeUseMusicSession } from '#lib/features/music/music-session.svelte.js';
+  import PlayTogetherHostPopover from './play-together/PlayTogetherHostPopover.svelte';
 
   interface Props {
     session: CallSession;
@@ -404,6 +406,13 @@
         onReportProblem={() => void reportProblem()}
       >
         {#snippet extra()}
+          {#if session.playTogether.hostActive}
+            <PlayTogetherHostPopover
+              playTogether={session.playTogether}
+              remoteIdentities={remotes.map((participant) => participant.identity)}
+              nameFor={(identity) => tileNames.get(identity) ?? profileOf(identity).name}
+            />
+          {/if}
           {#if music && music.roomId !== null}
             <IconButton
               variant={music.drawerOpen ? 'primary' : 'secondary'}
@@ -465,6 +474,35 @@
         </div>
       </Alert>
     {/if}
+    {#if session.playTogether.hostActive && session.playTogether.pendingRequests.length > 0}
+      {@const nextRequest = session.playTogether.pendingRequests[0]}
+      <Alert variant="info" class="notice" role="status">
+        <GameControllerIcon aria-hidden="true" weight="fill" />
+        <p>
+          {i18n.t('playTogether.requestBanner', {
+            name: tileNames.get(nextRequest.identity) ?? profileOf(nextRequest.identity).name,
+          })}
+        </p>
+        <div class="notice-actions">
+          <Button
+            variant="ghost"
+            onclick={() => void session.playTogether.denyRequest(nextRequest.identity)}
+          >
+            {i18n.t('playTogether.decline')}
+          </Button>
+          <Button
+            variant="primary"
+            onclick={() =>
+              void session.playTogether.acceptRequest(
+                nextRequest.identity,
+                nextRequest.preferredSlot
+              )}
+          >
+            {i18n.t('playTogether.accept')}
+          </Button>
+        </div>
+      </Alert>
+    {/if}
     <CallPlayback rooms={session.rooms} telemetry={session.telemetry} />
   </div>
 
@@ -480,7 +518,8 @@
           session.deviceError !== null ||
           session.desktopShortcutStatus === 'error' ||
           session.listenOnly ||
-          backendUnreachable,
+          backendUnreachable ||
+          (session.playTogether.hostActive && session.playTogether.pendingRequests.length > 0),
         locked: busy,
         'native-video': nativeVideo,
       },
@@ -595,6 +634,9 @@
     watchingScreen={item.watching}
     onWatchScreen={item.source === 'screen' && !item.participant.local && screenShare
       ? () => session.toggleWatchScreenShare(screenShare.id)
+      : undefined}
+    playTogether={item.source === 'screen' && !item.participant.local
+      ? session.playTogether
       : undefined}
   />
 {/snippet}

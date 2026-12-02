@@ -133,12 +133,25 @@ export function sanitizeOverlayState(raw: unknown): VoiceOverlayState | null {
       muted: p.muted === true,
       deafened: p.deafened === true,
       local: p.local === true,
+      ...(typeof p.controllerSlot === 'number' &&
+      Number.isInteger(p.controllerSlot) &&
+      p.controllerSlot >= 1 &&
+      p.controllerSlot <= 4
+        ? { controllerSlot: p.controllerSlot }
+        : {}),
     });
   }
+  const activeControllers =
+    typeof obj.activeControllers === 'number' &&
+    Number.isInteger(obj.activeControllers) &&
+    obj.activeControllers > 0
+      ? Math.min(4, obj.activeControllers)
+      : undefined;
   return {
     inCall: obj.inCall === true,
     microphoneEnabled: obj.microphoneEnabled !== false,
     deafened: obj.deafened === true,
+    ...(activeControllers !== undefined ? { activeControllers } : {}),
     participants,
   };
 }

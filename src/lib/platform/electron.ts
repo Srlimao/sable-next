@@ -17,6 +17,11 @@ import type {
   VoiceOverlayState,
 } from './voice-overlay-types';
 import type { YoutubeShortsSequenceResult } from './youtube-shorts-types';
+import type {
+  PlayTogetherDriverStatus,
+  PlayTogetherInstallProgress,
+  PlayTogetherRumbleEvent,
+} from './play-together-types';
 
 export interface ElectronSettings {
   hardwareAcceleration: boolean;
@@ -40,6 +45,17 @@ export interface ElectronBridge {
   screenAudioAvailable: boolean;
   autostartAvailable: boolean;
   voiceOverlayAvailable?: boolean;
+  playTogetherHostCapable?: boolean;
+  getPlayTogetherStatus?(): Promise<PlayTogetherDriverStatus>;
+  installPlayTogetherDriver?(): Promise<PlayTogetherDriverStatus>;
+  onPlayTogetherInstallProgress?(
+    callback: (progress: PlayTogetherInstallProgress) => void
+  ): () => void;
+  plugPlayTogetherSlot?(slot: number): Promise<void>;
+  unplugPlayTogetherSlot?(slot: number): Promise<void>;
+  unplugAllPlayTogetherSlots?(): Promise<void>;
+  sendPlayTogetherReport?(slot: number, report: Uint8Array): void;
+  onPlayTogetherRumble?(callback: (event: PlayTogetherRumbleEvent) => void): () => void;
   listVoiceOverlayApps?(): Promise<VoiceOverlayRunningApp[]>;
   updateVoiceOverlayConfig?(config: VoiceOverlayConfig, shortcutLabel: string): void;
   updateVoiceOverlayState?(state: VoiceOverlayState): void;

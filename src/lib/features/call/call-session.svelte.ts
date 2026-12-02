@@ -9,6 +9,8 @@ import type { CoreClient } from '#lib/core/client.svelte.js';
 import { joinCall, type CallGrant } from '#lib/core/api/calls.js';
 
 import type {
+  CallDataPacket,
+  CallDataPublishOptions,
   CallEncryptionKey,
   CallParticipant,
   CallTransport,
@@ -38,6 +40,7 @@ import { type CallInputMode } from '#lib/settings/definitions.js';
 import { DEVICE_PREFERENCE } from './devices';
 import type { CallBackendGrant, CallRemoteVideoOverlay, CallVideoOverlay } from './call-transport';
 import { playSound, releaseNotificationAudio } from '../notifications/sound';
+import { PlayTogetherSession } from './play-together/play-together-session.svelte.js';
 
 export type CallLifecycle = 'idle' | 'joining' | 'connecting' | 'active' | 'leaving' | 'failed';
 
@@ -157,6 +160,7 @@ export class CallSession {
 
   readonly #client: CoreClient;
   readonly #deps: CallSessionDeps;
+  readonly playTogether: PlayTogetherSession;
   #media = $state.raw<CallTransport | undefined>(undefined);
   #livekit = $state.raw<LivekitTransport | undefined>(undefined);
   #grant: CallGrant | undefined;
@@ -197,6 +201,23 @@ export class CallSession {
   constructor(client: CoreClient, deps: CallSessionDeps = {}) {
     this.#client = client;
     this.#deps = deps;
+    this.playTogether = new PlayTogetherSession({
+      ownIdentity: () => this.transport.self?.identity,
+      screenShareEnabled: () =>
+        this.transport.connection === 'connected' && this.transport.screenShareEnabled,
+      participantIdentities: () =>
+        this.transport.participants.map((participant) => participant.identity),
+      publishData: (payload, options) => this.publishData(payload, options),
+      onDataReceived: (listener) => this.onDataReceived(listener),
+    });
+  }
+
+  async publishData(payload: Uint8Array, options: CallDataPublishOptions): Promise<void> {
+    await this.#media?.publishData?.(payload, options);
+  }
+
+  onDataReceived(listener: (packet: CallDataPacket) => void): () => void {
+    return this.#media?.onDataReceived?.(listener) ?? (() => {});
   }
 
   get room(): LivekitTransport | undefined {
@@ -395,6 +416,7 @@ export class CallSession {
       });
       this.#unsubscribeTransport = transport.subscribe((state) => {
         this.transport = state;
+        this.playTogether.syncCallState();
         const sharing = state.connection === 'connected' && state.screenShareEnabled;
         if (sharing !== this.#screenSharing && this.#session !== undefined) {
           this.#screenSharing = sharing;
@@ -495,6 +517,7 @@ export class CallSession {
       this.mediaReady = true;
 
       this.lifecycle = 'active';
+      this.playTogether.attachCall();
       if (this.transport.microphoneEnabled !== this.#canTransmit()) {
         await this.#setMicrophone(this.#canTransmit());
         if (attempt !== this.#attemptGeneration) return;
@@ -928,6 +951,7 @@ export class CallSession {
   }
 
   async #performTeardown(): Promise<void> {
+    await this.playTogether.reset();
     this.desktopShortcutStatus = 'inactive';
     this.#clearTalking();
     this.#microphoneUpdate = Promise.resolve();

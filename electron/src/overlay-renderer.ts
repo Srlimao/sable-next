@@ -64,6 +64,7 @@ style.textContent = `
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .badge { width: 14px; height: 14px; flex: none; color: #f23f43; display: inline-flex; }
   .badge svg { width: 100%; height: 100%; }
+  .pad-badge { background: rgba(88, 101, 242, 0.85); color: #fff; border-radius: 999px; font-size: 10px; font-weight: 700; padding: 1px 6px; letter-spacing: 0.02em; flex: none; }
   .empty { padding: 6px 10px; border-radius: 999px; color: rgba(255,255,255,0.75); font-size: 12px; }
 `;
 document.head.append(style);
@@ -119,7 +120,8 @@ function buildRow(payload: OverlayPayload, p: VoiceOverlayParticipant): HTMLElem
 
   const nameShown = showNameFor(payload, p);
   const showStatus = p.deafened || p.muted;
-  if (nameShown || showStatus) {
+  const hasPad = p.controllerSlot !== undefined;
+  if (nameShown || showStatus || hasPad) {
     const pill = document.createElement('div');
     pill.className = 'pill';
     pill.style.background = `rgba(18, 20, 26, ${payload.config.opacity})`;
@@ -128,6 +130,12 @@ function buildRow(payload: OverlayPayload, p: VoiceOverlayParticipant): HTMLElem
       name.className = 'name';
       name.textContent = p.name;
       pill.append(name);
+    }
+    if (hasPad) {
+      const pad = document.createElement('span');
+      pad.className = 'pad-badge';
+      pad.textContent = `P${p.controllerSlot}`;
+      pill.append(pad);
     }
     if (showStatus) {
       const badge = document.createElement('span');
@@ -168,6 +176,14 @@ function render(payload: OverlayPayload): void {
     toolbar.append(deafenBtn);
 
     if (payload.state.inCall) {
+      if ((payload.state.activeControllers ?? 0) > 0) {
+        const revokeBtn = document.createElement('button');
+        revokeBtn.type = 'button';
+        revokeBtn.className = 'ctrl danger';
+        revokeBtn.textContent = 'Revoke Pads';
+        revokeBtn.onclick = () => window.sableOverlay?.sendAction({ type: 'revoke-controllers' });
+        toolbar.append(revokeBtn);
+      }
       const hangBtn = document.createElement('button');
       hangBtn.type = 'button';
       hangBtn.className = 'ctrl danger';

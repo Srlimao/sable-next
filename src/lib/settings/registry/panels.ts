@@ -259,6 +259,19 @@ export const settingsPanels: Record<string, SettingsPanelDefinition[]> = {
         ],
       ]),
     },
+    {
+      id: 'call-play-together',
+      section: 'call-screens',
+      supported: () => !hasNativeCalls(),
+      targets: targets([
+        ['call-play-together', 'settings.playTogetherTitle', 'settings.playTogetherHint'],
+        [
+          'call-play-together-rumble',
+          'settings.playTogetherRumble',
+          'settings.playTogetherRumbleHint',
+        ],
+      ]),
+    },
   ],
   sounds: [
     {

@@ -1,4 +1,4 @@
-export type CallShortcutId = 'talk' | 'mute' | 'deafen' | 'overlay';
+export type CallShortcutId = 'talk' | 'mute' | 'deafen' | 'overlay' | 'revokeControllers';
 
 export interface DesktopCallShortcut {
   id: CallShortcutId;

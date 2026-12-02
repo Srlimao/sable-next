@@ -1,6 +1,7 @@
 import {
   ConnectionQuality,
   ConnectionState,
+  DataPacket_Kind,
   LocalAudioTrack,
   Room as LivekitRoom,
   type ScreenShareCaptureOptions,
@@ -29,6 +30,7 @@ import { toasts } from '#lib/ui/toasts.svelte.js';
 
 import type {
   CallConnectionQuality,
+  CallDataPacket,
   CallEncryptionKey,
   CallParticipant,
   CallTrack,
@@ -215,6 +217,7 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
 
   let state: CallTransportState = idleTransportState();
   const listeners = new Set<(state: CallTransportState) => void>();
+  const dataListeners = new Set<(packet: CallDataPacket) => void>();
   let connected: Promise<void> | undefined;
   let disposed = false;
   const isDisposed = (): boolean => disposed;
@@ -580,7 +583,27 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
       event('call.media.participant_count', {
         'call.participant_count': room.remoteParticipants.size,
       });
-    });
+    })
+    .on(
+      RoomEvent.DataReceived,
+      (payload, participant, kind, topic, _encryptionType, participantIdentity) => {
+        const senderIdentity = participant?.identity ?? participantIdentity ?? '';
+        if (!senderIdentity || dataListeners.size === 0) return;
+        const packet: CallDataPacket = {
+          payload,
+          senderIdentity,
+          topic,
+          reliable: kind === DataPacket_Kind.RELIABLE,
+        };
+        for (const listener of dataListeners) {
+          try {
+            listener(packet);
+          } catch (error) {
+            console.warn('[sable call] data listener failed', error);
+          }
+        }
+      }
+    );
 
   const connect = async (connectOptions: CallTransportConnectOptions): Promise<void> => {
     if (isDisposed()) throw new Error('call-cancelled');
@@ -762,6 +785,27 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
       listeners.add(listener);
       listener(state);
       return () => listeners.delete(listener);
+    },
+    publishData: async (payload, publishOptions) => {
+      if (disposed || room.state !== ConnectionState.Connected) return;
+      const targets = publishOptions.destinationIdentities;
+      const useTargets =
+        targets &&
+        targets.length > 0 &&
+        targets.every((identity) => room.remoteParticipants.has(identity));
+      const bytes =
+        payload.buffer instanceof ArrayBuffer
+          ? (payload as Uint8Array<ArrayBuffer>)
+          : new Uint8Array(payload);
+      await room.localParticipant.publishData(bytes, {
+        reliable: publishOptions.reliable,
+        topic: publishOptions.topic,
+        ...(useTargets ? { destinationIdentities: targets } : {}),
+      });
+    },
+    onDataReceived: (listener) => {
+      dataListeners.add(listener);
+      return () => dataListeners.delete(listener);
     },
     getState: () => ({ ...state, participants: [...state.participants] }),
     capabilities: {

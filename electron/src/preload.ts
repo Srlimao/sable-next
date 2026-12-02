@@ -18,6 +18,11 @@ import type {
   VoiceOverlayState,
 } from '../../src/lib/platform/voice-overlay-types';
 import type { YoutubeShortsSequenceResult } from '../../src/lib/platform/youtube-shorts-types';
+import type {
+  PlayTogetherDriverStatus,
+  PlayTogetherInstallProgress,
+  PlayTogetherRumbleEvent,
+} from '../../src/lib/platform/play-together-types';
 
 interface ScreenShareCandidate {
   id: string;
@@ -59,6 +64,38 @@ contextBridge.exposeInMainWorld('sableElectron', {
   screenAudioAvailable: process.argv.includes('--sable-screen-audio'),
   autostartAvailable: process.argv.includes('--sable-autostart'),
   voiceOverlayAvailable: process.argv.includes('--sable-voice-overlay'),
+  playTogetherHostCapable: process.argv.includes('--sable-play-together-host'),
+  getPlayTogetherStatus: () =>
+    ipcRenderer.invoke('sable-play-together-status') as Promise<PlayTogetherDriverStatus>,
+  installPlayTogetherDriver: () =>
+    ipcRenderer.invoke('sable-play-together-install') as Promise<PlayTogetherDriverStatus>,
+  onPlayTogetherInstallProgress: (callback: (progress: PlayTogetherInstallProgress) => void) => {
+    const listener = (_event: IpcRendererEvent, progress: PlayTogetherInstallProgress) => {
+      callback(progress);
+    };
+    ipcRenderer.on('sable-play-together-install-progress', listener);
+    return () => {
+      ipcRenderer.removeListener('sable-play-together-install-progress', listener);
+    };
+  },
+  plugPlayTogetherSlot: (slot: number) =>
+    ipcRenderer.invoke('sable-play-together-plug-slot', slot) as Promise<void>,
+  unplugPlayTogetherSlot: (slot: number) =>
+    ipcRenderer.invoke('sable-play-together-unplug-slot', slot) as Promise<void>,
+  unplugAllPlayTogetherSlots: () =>
+    ipcRenderer.invoke('sable-play-together-unplug-all') as Promise<void>,
+  sendPlayTogetherReport: (slot: number, report: Uint8Array) => {
+    ipcRenderer.send('sable-play-together-report', slot, report);
+  },
+  onPlayTogetherRumble: (callback: (event: PlayTogetherRumbleEvent) => void) => {
+    const listener = (_event: IpcRendererEvent, event: PlayTogetherRumbleEvent) => {
+      callback(event);
+    };
+    ipcRenderer.on('sable-play-together-rumble', listener);
+    return () => {
+      ipcRenderer.removeListener('sable-play-together-rumble', listener);
+    };
+  },
   listVoiceOverlayApps: () =>
     ipcRenderer.invoke('sable-voice-overlay-apps') as Promise<VoiceOverlayRunningApp[]>,
   updateVoiceOverlayConfig: (config: VoiceOverlayConfig, shortcutLabel: string) => {

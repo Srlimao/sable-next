@@ -85,6 +85,20 @@ export type CallRemoteVideoOverlay = {
   clear: (trackId: string) => Promise<void>;
 };
 
+export type CallDataPacket = {
+  payload: Uint8Array;
+  senderIdentity: string;
+  topic?: string;
+  reliable: boolean;
+  backendId?: string;
+};
+
+export type CallDataPublishOptions = {
+  reliable: boolean;
+  topic: string;
+  destinationIdentities?: string[];
+};
+
 export type CallTransportCapabilities = {
   camera?: { switch: () => Promise<void> };
   localVideo?: CallVideoOverlay;
@@ -113,6 +127,8 @@ export type CallTransport = {
   capabilities: CallTransportCapabilities;
   setParticipantVolume?: (identity: string, volume: number, screen?: boolean) => Promise<void>;
   reconcileBackends?: (backends: CallBackendGrant[], publisherId?: string) => Promise<void>;
+  publishData?: (payload: Uint8Array, options: CallDataPublishOptions) => Promise<void>;
+  onDataReceived?: (listener: (packet: CallDataPacket) => void) => () => void;
   rooms?: () => readonly CallTransportRoom[];
   roomFor?: (backendId: string | undefined) => import('livekit-client').Room | undefined;
 };

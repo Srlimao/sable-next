@@ -13,6 +13,7 @@ const GLOBAL_SHORTCUTS: Record<CallShortcutId, { shortcut: ShortcutId; label: st
   mute: { shortcut: 'call.toggleMute', label: 'shortcuts.toggleMute' },
   deafen: { shortcut: 'call.toggleDeafen', label: 'shortcuts.toggleDeafen' },
   overlay: { shortcut: 'call.toggleOverlay', label: 'shortcuts.toggleOverlay' },
+  revokeControllers: { shortcut: 'call.revokeControllers', label: 'shortcuts.revokeControllers' },
 };
 
 export function registerDesktopCallShortcuts(session: CallSession): () => void {
@@ -33,6 +34,8 @@ export function registerDesktopCallShortcuts(session: CallSession): () => void {
       if (event.id === 'talk') void session.setTalking(event.pressed, 'desktop');
       else if (event.pressed && event.id === 'mute') void session.toggleMicrophone();
       else if (event.pressed && event.id === 'deafen') session.setDeafened(!session.deafened);
+      else if (event.pressed && event.id === 'revokeControllers')
+        void session.playTogether.revokeAll();
     });
 
     $effect(() => {
@@ -60,6 +63,13 @@ export function registerDesktopCallShortcuts(session: CallSession): () => void {
         const { shortcut, label } = GLOBAL_SHORTCUTS.overlay;
         const binding = bindingFor(shortcut);
         if (binding) bindings.push({ id: 'overlay', binding, description: i18n.t(label) });
+      }
+      if (session.playTogether.hostActive && !shortcutCapture.active) {
+        const { shortcut, label } = GLOBAL_SHORTCUTS.revokeControllers;
+        const binding = bindingFor(shortcut);
+        if (binding) {
+          bindings.push({ id: 'revokeControllers', binding, description: i18n.t(label) });
+        }
       }
       session.desktopShortcutStatus = 'inactive';
       void bridge.setCallShortcuts(bindings).catch(() => {

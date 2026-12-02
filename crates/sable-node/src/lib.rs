@@ -10,10 +10,12 @@ mod screen_audio;
 mod voice_overlay;
 
 mod call_shortcuts;
+mod play_together;
 #[cfg(target_os = "linux")]
 mod flatpak_updates;
 #[cfg(target_os = "linux")]
 pub use flatpak_updates::watch_flatpak_updates;
+pub use play_together::{PlayTogetherHost, is_play_together_driver_available};
 
 use std::{
     io::{self, Write},

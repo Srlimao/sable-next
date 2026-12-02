@@ -34,6 +34,7 @@ export type ShortcutId =
   | 'call.hangUp'
   | 'call.pushToTalk'
   | 'call.toggleOverlay'
+  | 'call.revokeControllers'
   | 'composer.strong'
   | 'composer.em'
   | 'composer.underline'
@@ -287,6 +288,13 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     labelKey: 'shortcuts.toggleOverlay',
     category: 'call',
     binding: 'shift+`',
+    allowInEditable: true,
+  },
+  {
+    id: 'call.revokeControllers',
+    labelKey: 'shortcuts.revokeControllers',
+    category: 'call',
+    binding: '',
     allowInEditable: true,
   },
   {

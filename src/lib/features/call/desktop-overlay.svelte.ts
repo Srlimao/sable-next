@@ -111,6 +111,7 @@ export function registerDesktopVoiceOverlay(session: CallSession, core: CoreClie
       if (action.type === 'toggle-mute') void session.toggleMicrophone();
       else if (action.type === 'toggle-deafen') session.setDeafened(!session.deafened);
       else if (action.type === 'hang-up') void session.leave();
+      else if (action.type === 'revoke-controllers') void session.playTogether.revokeAll();
       else if (action.type === 'move') {
         setPreference('callVoiceOverlayAnchorX', action.anchorX);
         setPreference('callVoiceOverlayAnchorY', action.anchorY);
@@ -161,6 +162,7 @@ export function registerDesktopVoiceOverlay(session: CallSession, core: CoreClie
               const profile = profiles.get(member.user_id);
               const voice = session.voiceStates.get(key);
               const name = profile?.display_name ?? member.user_id;
+              const controllerSlot = session.playTogether.slotForParticipant(member.identity);
               list.push({
                 id: member.user_id,
                 name,
@@ -171,6 +173,7 @@ export function registerDesktopVoiceOverlay(session: CallSession, core: CoreClie
                 muted: voice?.muted ?? true,
                 deafened: voice?.deafened ?? false,
                 local: member.user_id === selfUserId,
+                ...(controllerSlot !== null ? { controllerSlot } : {}),
               });
             }
             return list;
@@ -188,6 +191,7 @@ export function registerDesktopVoiceOverlay(session: CallSession, core: CoreClie
         inCall,
         microphoneEnabled: session.microphoneEnabled && !session.deafened,
         deafened: session.deafened,
+        activeControllers: session.playTogether.activeHostCount,
         participants,
       });
     });
