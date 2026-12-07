@@ -113,6 +113,8 @@ export function voiceStates(
 const isLivekit = (transport: CallTransport): transport is LivekitTransport =>
   'keyProvider' in transport;
 
+const PENDING_WATCH_TTL_MS = 30_000;
+
 export type CallSessionDeps = {
   createTransport?: (encryptMedia: boolean) => CallTransport;
   e2eeSupported?: () => boolean;
@@ -147,6 +149,109 @@ export class CallSession {
     this.watchedScreenShareIds = this.watchedScreenShareIds.includes(trackId)
       ? this.watchedScreenShareIds.filter((id) => id !== trackId)
       : [...this.watchedScreenShareIds, trackId];
+  }
+
+  readonly remoteScreenShareUserIds = $derived.by((): ReadonlySet<string> => {
+    /* eslint-disable svelte/prefer-svelte-reactivity -- rebuilt whole on every change, never mutated after */
+    const byIdentity = new Map(this.members.map((member) => [member.identity, member.user_id]));
+    const users = new Set<string>();
+    for (const participant of this.transport.participants) {
+      if (participant.local === true) continue;
+      const share = participant.screenShare;
+      if (share !== undefined && !share.muted) {
+        users.add(byIdentity.get(participant.identity) ?? participant.identity);
+      }
+    }
+    return users;
+    /* eslint-enable svelte/prefer-svelte-reactivity */
+  });
+
+  readonly watchedScreenShareUserIds = $derived.by((): ReadonlySet<string> => {
+    /* eslint-disable svelte/prefer-svelte-reactivity -- rebuilt whole on every change, never mutated after */
+    const byIdentity = new Map(this.members.map((member) => [member.identity, member.user_id]));
+    const watched = new Set(this.watchedScreenShareIds);
+    const users = new Set<string>();
+    for (const participant of this.transport.participants) {
+      if (participant.local === true) continue;
+      const share = participant.screenShare;
+      if (share !== undefined && !share.muted && watched.has(share.id)) {
+        users.add(byIdentity.get(participant.identity) ?? participant.identity);
+      }
+    }
+    return users;
+    /* eslint-enable svelte/prefer-svelte-reactivity */
+  });
+
+  remoteScreenShareIdsForUser(userId: string): string[] {
+    /* eslint-disable svelte/prefer-svelte-reactivity -- local lookup map */
+    const byIdentity = new Map(this.members.map((member) => [member.identity, member.user_id]));
+    /* eslint-enable svelte/prefer-svelte-reactivity */
+    const ids: string[] = [];
+    for (const participant of this.transport.participants) {
+      if (participant.local === true) continue;
+      const share = participant.screenShare;
+      if (share === undefined || share.muted) continue;
+      const participantUserId = byIdentity.get(participant.identity) ?? participant.identity;
+      if (participantUserId === userId) ids.push(share.id);
+    }
+    return ids;
+  }
+
+  isWatchingUserScreenShare(userId: string): boolean {
+    return (
+      this.active &&
+      this.remoteScreenShareIdsForUser(userId).some((id) =>
+        this.watchedScreenShareIds.includes(id)
+      )
+    );
+  }
+
+  watchUserScreenShare(roomId: string, userId: string): boolean {
+    if (this.active && this.roomId === roomId) {
+      const ids = this.remoteScreenShareIdsForUser(userId);
+      if (ids.length > 0) {
+        this.#pendingWatch = null;
+        const missing = ids.filter((id) => !this.watchedScreenShareIds.includes(id));
+        if (missing.length > 0) {
+          this.watchedScreenShareIds = [...this.watchedScreenShareIds, ...missing];
+        }
+        if (this.layout.pinned !== null || this.layout.gridForced) {
+          this.layout = { pinned: null, gridForced: false };
+        }
+        return true;
+      }
+    }
+    this.#pendingWatch = { roomId, userId, setAt: Date.now() };
+    return false;
+  }
+
+  unwatchUserScreenShare(userId: string): void {
+    if (this.#pendingWatch?.userId === userId) this.#pendingWatch = null;
+    const ids = this.remoteScreenShareIdsForUser(userId);
+    if (ids.length === 0) return;
+    /* eslint-disable svelte/prefer-svelte-reactivity -- local filter set */
+    const remove = new Set(ids);
+    /* eslint-enable svelte/prefer-svelte-reactivity */
+    this.watchedScreenShareIds = this.watchedScreenShareIds.filter((id) => !remove.has(id));
+  }
+
+  #applyPendingWatch(): void {
+    const pending = this.#pendingWatch;
+    if (!pending || !this.active || this.roomId !== pending.roomId) return;
+    if (Date.now() - pending.setAt > PENDING_WATCH_TTL_MS) {
+      this.#pendingWatch = null;
+      return;
+    }
+    const ids = this.remoteScreenShareIdsForUser(pending.userId);
+    if (ids.length === 0) return;
+    this.#pendingWatch = null;
+    const missing = ids.filter((id) => !this.watchedScreenShareIds.includes(id));
+    if (missing.length > 0) {
+      this.watchedScreenShareIds = [...this.watchedScreenShareIds, ...missing];
+    }
+    if (this.layout.pinned !== null || this.layout.gridForced) {
+      this.layout = { pinned: null, gridForced: false };
+    }
   }
 
   get startedAt(): number | null {
@@ -187,6 +292,7 @@ export class CallSession {
   #attemptGeneration = 0;
   #switchGeneration = 0;
   #pendingDeafened = false;
+  #pendingWatch: { roomId: string; userId: string; setAt: number } | null = null;
   #backendEnded = false;
   #ownKey: { resolve: () => void; reject: (error: Error) => void } | undefined;
   #telemetry: CallTelemetry | undefined;
@@ -300,6 +406,7 @@ export class CallSession {
     setPreference('callMicrophoneMuted', !media.microphone);
     this.layout = { pinned: null, gridForced: false };
     this.watchedScreenShareIds = [];
+    if (this.#pendingWatch && this.#pendingWatch.roomId !== roomId) this.#pendingWatch = null;
     this.clearDeviceError();
     const attempt = ++this.#attemptGeneration;
     const telemetry = new CallTelemetry({
@@ -416,6 +523,7 @@ export class CallSession {
       });
       this.#unsubscribeTransport = transport.subscribe((state) => {
         this.transport = state;
+        this.#applyPendingWatch();
         this.playTogether.syncCallState();
         const sharing = state.connection === 'connected' && state.screenShareEnabled;
         if (sharing !== this.#screenSharing && this.#session !== undefined) {
@@ -517,6 +625,7 @@ export class CallSession {
       this.mediaReady = true;
 
       this.lifecycle = 'active';
+      this.#applyPendingWatch();
       this.playTogether.attachCall();
       if (this.transport.microphoneEnabled !== this.#canTransmit()) {
         await this.#setMicrophone(this.#canTransmit());
@@ -537,6 +646,7 @@ export class CallSession {
   async leave(): Promise<void> {
     ++this.#switchGeneration;
     this.#pendingDeafened = false;
+    this.#pendingWatch = null;
     await this.#leaveSession();
   }
 
@@ -834,6 +944,7 @@ export class CallSession {
 
     if (event.type === 'call_members') {
       this.members = event.members;
+      this.#applyPendingWatch();
       this.#telemetry?.event('call.members', { 'call.member_count': event.members.length });
       return;
     }

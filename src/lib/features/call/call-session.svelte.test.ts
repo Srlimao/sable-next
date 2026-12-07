@@ -1657,3 +1657,84 @@ test('rapid switchTo A -> B -> C mid-teardown lands in C with preserved deafened
   expect(h.joinCall).toHaveBeenCalledTimes(2);
   expect(sounds.played.filter((cue) => cue === 'call_leave')).toHaveLength(1);
 });
+
+test('watchUserScreenShare and unwatchUserScreenShare manage user streams and clear pinned layout', async () => {
+  const h = harness();
+  const session = new CallSession(h.client, { createTransport: () => h.transport });
+  await session.join('!voice-a:example.org', { microphone: true, camera: false });
+
+  h.emit({
+    type: 'call_members',
+    session: 7,
+    members: [
+      {
+        user_id: '@bob:example.org',
+        device_id: 'DEV_B',
+        identity: '@bob:example.org:DEV_B',
+        backend_id: null,
+        joined_ts: 1,
+        screen_sharing: true,
+      },
+    ],
+  });
+  h.emitTransportState({
+    ...idleTransportState(),
+    connection: 'connected',
+    participants: [
+      {
+        identity: '@bob:example.org:DEV_B',
+        screenShare: { id: 'tr-screen-1', muted: false, subscribed: false },
+      },
+    ],
+  });
+  session.layout = { pinned: 'legacy:@carol:example.org:camera', gridForced: true };
+
+  expect(session.remoteScreenShareUserIds.has('@bob:example.org')).toBe(true);
+  expect(session.isWatchingUserScreenShare('@bob:example.org')).toBe(false);
+
+  expect(session.watchUserScreenShare('!voice-a:example.org', '@bob:example.org')).toBe(true);
+  expect(session.watchedScreenShareIds).toEqual(['tr-screen-1']);
+  expect(session.watchedScreenShareUserIds.has('@bob:example.org')).toBe(true);
+  expect(session.isWatchingUserScreenShare('@bob:example.org')).toBe(true);
+  expect(session.layout).toEqual({ pinned: null, gridForced: false });
+
+  session.unwatchUserScreenShare('@bob:example.org');
+  expect(session.watchedScreenShareIds).toEqual([]);
+  expect(session.isWatchingUserScreenShare('@bob:example.org')).toBe(false);
+});
+
+test('pending watchUserScreenShare before joining automatically watches stream once connected', async () => {
+  const h = harness();
+  const session = new CallSession(h.client, { createTransport: () => h.transport });
+
+  expect(session.watchUserScreenShare('!voice-b:example.org', '@bob:example.org')).toBe(false);
+
+  await session.join('!voice-b:example.org', { microphone: true, camera: false });
+  h.emit({
+    type: 'call_members',
+    session: 7,
+    members: [
+      {
+        user_id: '@bob:example.org',
+        device_id: 'DEV_B',
+        identity: '@bob:example.org:DEV_B',
+        backend_id: null,
+        joined_ts: 1,
+        screen_sharing: true,
+      },
+    ],
+  });
+  h.emitTransportState({
+    ...idleTransportState(),
+    connection: 'connected',
+    participants: [
+      {
+        identity: '@bob:example.org:DEV_B',
+        screenShare: { id: 'tr-screen-2', muted: false, subscribed: false },
+      },
+    ],
+  });
+
+  expect(session.watchedScreenShareIds).toEqual(['tr-screen-2']);
+  expect(session.isWatchingUserScreenShare('@bob:example.org')).toBe(true);
+});

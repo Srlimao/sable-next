@@ -14,6 +14,7 @@ export type NotificationSounds = {
   mic_off: { path: string; volumePreference: RangePreference };
   mic_on: { path: string; volumePreference: RangePreference };
   screenshare_start: { path: string; volumePreference: RangePreference };
+  peer_screenshare_start: { path: string; volumePreference: RangePreference };
   screenshare_stop: { path: string; volumePreference: RangePreference };
   incoming_call: { path: string; volumePreference: RangePreference };
   outgoing_call: { path: string; volumePreference: RangePreference };
@@ -32,6 +33,10 @@ const SOUNDS: NotificationSounds = {
   screenshare_start: {
     path: '/sound/screenshare_start.webm',
     volumePreference: 'soundsScreenshareStartVolume',
+  },
+  peer_screenshare_start: {
+    path: '/sound/peer_screenshare_start.webm',
+    volumePreference: 'soundsPeerScreenshareStartVolume',
   },
   screenshare_stop: {
     path: '/sound/screenshare_stop.webm',

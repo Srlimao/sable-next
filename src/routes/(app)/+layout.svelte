@@ -133,6 +133,9 @@
   } from '#lib/features/call/incoming-calls.svelte.js';
   import { CallSession, provideCallSession } from '#lib/features/call/call-session.svelte.js';
   import { watchCallDisconnects } from '#lib/features/call/call-disconnect.js';
+  import { watchCallMoves } from '#lib/features/call/call-move.js';
+  import { callServiceUrl } from '#lib/features/call/call-service-url.js';
+  import { PeerScreenshareCue } from '#lib/features/call/peer-screenshare-cue.js';
   import { isMusicBotUserId } from '#lib/features/music/music-bot-identity.js';
   import { MusicSession, provideMusicSession } from '#lib/features/music/music-session.svelte.js';
   import { SystemCalls } from '#lib/features/call/system-calls.svelte.js';
@@ -250,6 +253,26 @@
     },
   });
   onDestroy(() => stopCallDisconnects());
+  const stopCallMoves = watchCallMoves({
+    core,
+    callSession,
+    roomById: (id) => roomList.byId(id),
+    resolveServiceUrl: async () =>
+      callServiceUrl(preferences.callServiceUrl) ?? (await runtimeConfig()).calls.livekitServiceUrl,
+    onMoved: ({ fromRoomId, targetRoomId, targetRoomName, senderName }) => {
+      if (openRoomId === fromRoomId && roomList.byId(fromRoomId)?.room_kind === 'voice') {
+        // eslint-disable-next-line svelte/no-navigation-without-resolve -- roomSectionPath() resolves the route itself
+        void goto(roomSectionPath(roomList.rooms, targetRoomId));
+      }
+      const room = targetRoomName ?? targetRoomId;
+      toasts.info(
+        senderName
+          ? i18n.t('call.movedByModerator', { room, name: senderName })
+          : i18n.t('call.movedToRoom', { room })
+      );
+    },
+  });
+  onDestroy(() => stopCallMoves());
   onMount(() => registerDesktopCallShortcuts(callSession));
   onMount(() => registerDesktopVoiceOverlay(callSession, core));
   onMount(() => registerDesktopTrayStatus(callSession));
@@ -535,6 +558,16 @@
     if (callParticipants !== null && count > callParticipants) void playSound('call_join');
     else if (callParticipants !== null && count < callParticipants) void playSound('call_leave');
     callParticipants = count;
+  });
+
+  const peerScreenshareCue = new PeerScreenshareCue();
+  $effect(() => {
+    const started = peerScreenshareCue.update(
+      callSession.lifecycle === 'active',
+      callSession.roomId,
+      callSession.transport.participants
+    );
+    if (started) void playSound('peer_screenshare_start');
   });
 
   $effect(() => {

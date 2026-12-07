@@ -212,19 +212,36 @@
     );
   }
 
+  function navigate(href: string): void {
+    if (onNavigate) onNavigate(href);
+    else goToPage(href);
+  }
+
   const voiceQuickJoin = new VoiceQuickJoin({
     core,
     call,
     isViewingVoiceCallStage: (previousCallRoomId) =>
       openRoomId === previousCallRoomId && roomList.byId(previousCallRoomId)?.room_kind === 'voice',
-    navigate: (href) => {
-      if (onNavigate) onNavigate(href);
-      else goToPage(href);
-    },
+    navigate,
   });
   onDestroy(() => {
     voiceQuickJoin.cancel();
   });
+
+  function watchStream(room: RoomListItemView, userId: string, href: string): void {
+    if (call.active && call.roomId === room.room_id) {
+      if (call.isWatchingUserScreenShare(userId)) {
+        call.unwatchUserScreenShare(userId);
+        return;
+      }
+      call.watchUserScreenShare(room.room_id, userId);
+      navigate(href);
+      return;
+    }
+    call.watchUserScreenShare(room.room_id, userId);
+    navigate(href);
+    void voiceQuickJoin.join(room, href);
+  }
 
   const railProps = {
     get layout() {
@@ -328,6 +345,7 @@
           {...railProps}
         />
         <RoomNav
+          mobile
           {pathname}
           {spaceId}
           {roomId}
@@ -336,6 +354,9 @@
           callRoomId={call.active ? call.roomId : null}
           {callParticipants}
           callVoiceStates={call.voiceStates}
+          callSharingUserIds={call.active ? call.remoteScreenShareUserIds : undefined}
+          watchedCallUserIds={call.active ? call.watchedScreenShareUserIds : undefined}
+          onWatchStream={watchStream}
           {pinnedSpaceIds}
           onTogglePin={togglePin}
         />
@@ -371,6 +392,9 @@
           callRoomId={call.active ? call.roomId : null}
           {callParticipants}
           callVoiceStates={call.voiceStates}
+          callSharingUserIds={call.active ? call.remoteScreenShareUserIds : undefined}
+          watchedCallUserIds={call.active ? call.watchedScreenShareUserIds : undefined}
+          onWatchStream={watchStream}
           {pinnedSpaceIds}
           onTogglePin={togglePin}
         />

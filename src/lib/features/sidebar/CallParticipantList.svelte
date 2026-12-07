@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
   import { useCoreClient } from '#lib/core/context.js';
   import { i18n } from '#lib/i18n.js';
   import MicrophoneSlashIcon from 'phosphor-svelte/lib/MicrophoneSlashIcon';
@@ -20,6 +21,11 @@
     profiles: PeerProfiles;
     onVolume: (event: MouseEvent, userId: string, name: string) => void;
     onParticipant: (event: MouseEvent, userId: string) => void;
+    canDragParticipant?: (userId: string) => boolean;
+    isDraggedParticipant?: (userId: string) => boolean;
+    dragAttachment?: (userId: string) => Attachment<HTMLElement> | undefined;
+    dropAttachment?: Attachment<HTMLElement>;
+    dropActive?: boolean;
   }
 
   let {
@@ -31,6 +37,11 @@
     profiles,
     onVolume,
     onParticipant,
+    canDragParticipant,
+    isDraggedParticipant,
+    dragAttachment,
+    dropAttachment,
+    dropActive = false,
   }: Props = $props();
 
   const core = useCoreClient();
@@ -41,8 +52,9 @@
 </script>
 
 <ul
-  class={['call-participant-list', { collapsed, 'closed-row': closed }]}
+  class={['call-participant-list', { collapsed, 'closed-row': closed, 'voice-drop-target': dropActive }]}
   aria-label={i18n.t('nav.voiceLive', { count: participants.length })}
+  {@attach dropAttachment}
 >
   {#each participants as userId, index (rowKeys[index])}
     {@const profile = profiles.get(userId)}
@@ -50,18 +62,21 @@
     {@const sharing = voice ? voice.screen : screenSharers.includes(userId)}
     {@const name = profile?.display_name ?? userId}
     {@const displayName = numberedName(name, rowKeys[index] ?? userId)}
+    {@const draggable = canDragParticipant?.(userId) ?? false}
+    {@const dragged = isDraggedParticipant?.(userId) ?? false}
     <li
-      class={{ speaking: voice?.speaking && !voice.muted }}
+      class={{ speaking: voice?.speaking && !voice.muted, dragged }}
       oncontextmenu={userId !== core.session?.user_id
         ? (event) => onVolume(event, userId, displayName)
         : undefined}
+      {@attach draggable ? dragAttachment?.(userId) : undefined}
       {@attach whenVisible(() => {
         profiles.request(userId);
       })}
     >
       <button
         type="button"
-        class="call-participant"
+        class={['call-participant', { draggable }]}
         onclick={(event) => {
           onParticipant(event, userId);
         }}
@@ -155,6 +170,27 @@
 
   .call-participant:hover {
     background: var(--bg-container-hover);
+  }
+
+  .call-participant.draggable {
+    cursor: grab;
+  }
+
+  .call-participant.draggable:active {
+    cursor: grabbing;
+  }
+
+  .call-participant :global(img) {
+    pointer-events: none;
+  }
+
+  .call-participant-list li.dragged {
+    opacity: 0.4;
+  }
+
+  .call-participant-list.voice-drop-target {
+    background: color-mix(in srgb, var(--primary-main) 10%, transparent);
+    border-radius: var(--radius);
   }
 
   .call-participant-list :global(.avatar-root) {

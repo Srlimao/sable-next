@@ -620,3 +620,73 @@ test.each([false, true])(
     expect(switchSpy).toHaveBeenCalledTimes(3);
   }
 );
+
+test('clicking Watch stream on a sharing participant in another voice room watches, navigates, and joins', async () => {
+  const realRtc = globalThis.RTCPeerConnection;
+  globalThis.RTCPeerConnection = vi.fn() as unknown as typeof RTCPeerConnection;
+  onTestFinished(() => {
+    globalThis.RTCPeerConnection = realRtc;
+    core.rpc.room_state.rules.mockReset();
+    core.rpc.calls.support.mockReset();
+  });
+  core.rpc.calls.support.mockResolvedValue({
+    supported: true,
+    can_join: true,
+    has_focus: true,
+  } as never);
+  core.rpc.room_state.rules.mockResolvedValue({
+    require_acceptance: false,
+    accepted: true,
+  } as never);
+
+  const general: RoomListItemView = withCounts({
+    ...space('!general:example.org', 'General'),
+    room_kind: 'text',
+  });
+  const voiceB: RoomListItemView = withCounts({
+    ...space('!voice-b:example.org', 'Voice B'),
+    room_kind: 'voice',
+    call_participants: ['@bob:example.org'],
+    screen_sharers: ['@bob:example.org'],
+  });
+  const { client, emit } = fixtureCore([general, voiceB]);
+  await startRoomList(client);
+  emit(
+    sectionsUpdate([
+      sectionView('unspaced', {
+        rooms: [general.room_id, voiceB.room_id],
+      }),
+    ])
+  );
+
+  const call = new CallSession(client);
+  fixture.call = call;
+  const watchSpy = vi.spyOn(call, 'watchUserScreenShare');
+  const switchSpy = vi.spyOn(call, 'switchTo').mockImplementation((targetId) => {
+    call.roomId = targetId;
+    call.lifecycle = 'active';
+    return Promise.resolve();
+  });
+
+  visit('/rooms/!general%3Aexample.org', { roomId: '!general:example.org' });
+  const onNavigate = vi.fn();
+  render(SidebarNav, { onNavigate });
+  await tick();
+
+  const user = userEvent.setup();
+  const bob = screen.getByRole('button', { name: /^@bob:example\.org/ });
+  await user.pointer({ keys: '[MouseRight]', target: bob });
+
+  const watch = await screen.findByRole('button', { name: 'call.watchStream' });
+  await user.click(watch);
+
+  expect(watchSpy).toHaveBeenCalledExactlyOnceWith('!voice-b:example.org', '@bob:example.org');
+  expect(onNavigate).toHaveBeenCalledWith('/rooms/!voice-b%3Aexample.org');
+  await vi.waitFor(() => {
+    expect(switchSpy).toHaveBeenCalledWith(
+      '!voice-b:example.org',
+      { microphone: true, camera: false },
+      null
+    );
+  });
+});

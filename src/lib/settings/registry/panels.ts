@@ -286,6 +286,7 @@ export const settingsPanels: Record<string, SettingsPanelDefinition[]> = {
         ['sound-volume-deafen_on', 'sounds.deafen_on'],
         ['sound-volume-deafen_off', 'sounds.deafen_off'],
         ['sound-volume-screenshare_start', 'sounds.screenshare_start'],
+        ['sound-volume-peer_screenshare_start', 'sounds.peer_screenshare_start'],
         ['sound-volume-screenshare_stop', 'sounds.screenshare_stop'],
         ['sound-volume-call_join', 'sounds.call_join'],
         ['sound-volume-call_leave', 'sounds.call_leave'],

@@ -14,6 +14,7 @@
   import HeadphonesIcon from 'phosphor-svelte/lib/HeadphonesIcon';
   import SpeakerSlashIcon from 'phosphor-svelte/lib/SpeakerSlashIcon';
   import MonitorArrowUpIcon from 'phosphor-svelte/lib/MonitorArrowUpIcon';
+  import MonitorPlayIcon from 'phosphor-svelte/lib/MonitorPlayIcon';
   import PhoneIcon from 'phosphor-svelte/lib/PhoneIcon';
   import VideoCameraIcon from 'phosphor-svelte/lib/VideoCameraIcon';
   import MicrophoneIcon from 'phosphor-svelte/lib/MicrophoneIcon';
@@ -91,6 +92,13 @@
       preference: 'soundsScreenshareStartVolume',
       icon: MonitorArrowUpIcon,
       sound: 'screenshare_start',
+      category: 'calls',
+    },
+    {
+      label: 'sounds.peer_screenshare_start',
+      preference: 'soundsPeerScreenshareStartVolume',
+      icon: MonitorPlayIcon,
+      sound: 'peer_screenshare_start',
       category: 'calls',
     },
     {

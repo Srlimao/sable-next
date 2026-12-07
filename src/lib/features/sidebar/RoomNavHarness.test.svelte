@@ -7,6 +7,9 @@
     onNavigate?: (href: string) => void;
     onJoinVoice?: (room: RoomListItemView, href: string) => void;
     callRoomId?: string | null;
+    callSharingUserIds?: ReadonlySet<string>;
+    watchedCallUserIds?: ReadonlySet<string>;
+    onWatchStream?: (room: RoomListItemView, userId: string, href: string) => void;
     width?: number;
     collapsed?: boolean;
     roomId?: string;
@@ -19,6 +22,9 @@
     onNavigate,
     onJoinVoice,
     callRoomId,
+    callSharingUserIds,
+    watchedCallUserIds,
+    onWatchStream,
     width,
     collapsed,
     roomId,
@@ -34,6 +40,9 @@
       {onNavigate}
       {onJoinVoice}
       {callRoomId}
+      {callSharingUserIds}
+      {watchedCallUserIds}
+      {onWatchStream}
       {width}
       {collapsed}
       {roomId}

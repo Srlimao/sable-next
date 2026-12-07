@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MonitorPlayIcon from 'phosphor-svelte/lib/MonitorPlayIcon';
   import PhoneDisconnectIcon from 'phosphor-svelte/lib/PhoneDisconnectIcon';
   import { i18n } from '#lib/i18n.js';
 
@@ -17,6 +18,8 @@
     userId: string;
     name: string;
     onVolumeChange?: (userId: string, volume: number) => void;
+    onWatchStream?: () => void;
+    watchingStream?: boolean;
     onDisconnect?: () => void;
   }
 
@@ -26,6 +29,8 @@
     userId,
     name,
     onVolumeChange,
+    onWatchStream,
+    watchingStream = false,
     onDisconnect,
   }: Props = $props();
 
@@ -59,19 +64,34 @@
       />
       <span class="reading">{Math.round(volume * 100)}%</span>
     </div>
-    {#if onDisconnect}
+    {#if onWatchStream || onDisconnect}
       <hr class="divider" />
-      <button
-        type="button"
-        class="disconnect"
-        onclick={() => {
-          open = false;
-          onDisconnect();
-        }}
-      >
-        <PhoneDisconnectIcon aria-hidden="true" />
-        <span>{i18n.t('call.disconnectParticipant')}</span>
-      </button>
+      {#if onWatchStream}
+        <button
+          type="button"
+          class="action"
+          onclick={() => {
+            open = false;
+            onWatchStream();
+          }}
+        >
+          <MonitorPlayIcon aria-hidden="true" />
+          <span>{i18n.t(watchingStream ? 'call.stopWatching' : 'call.watchStream')}</span>
+        </button>
+      {/if}
+      {#if onDisconnect}
+        <button
+          type="button"
+          class="disconnect"
+          onclick={() => {
+            open = false;
+            onDisconnect();
+          }}
+        >
+          <PhoneDisconnectIcon aria-hidden="true" />
+          <span>{i18n.t('call.disconnectParticipant')}</span>
+        </button>
+      {/if}
     {/if}
   </div>
 </ResponsivePopover>
@@ -118,12 +138,12 @@
     margin: var(--space-050) 0;
   }
 
+  .action,
   .disconnect {
     align-items: center;
     background: transparent;
     border: 0;
     border-radius: var(--radius);
-    color: var(--crit-main);
     cursor: pointer;
     display: flex;
     font: inherit;
@@ -133,6 +153,19 @@
     padding: var(--space-100) var(--space-150);
     text-align: start;
     width: 100%;
+  }
+
+  .action {
+    color: var(--surface-on-container);
+  }
+
+  .action:hover,
+  .action:focus-visible {
+    background: var(--bg-container-hover);
+  }
+
+  .disconnect {
+    color: var(--crit-main);
   }
 
   .disconnect:hover,

@@ -64,3 +64,44 @@ test('renders Disconnect below volume and invokes callback on click', async () =
   expect(screen.queryByRole('button', { name: 'call.disconnectParticipant' })).toBeNull();
   anchor.remove();
 });
+
+test('renders Watch stream when onWatchStream is provided and Stop watching when watchingStream is true', async () => {
+  const anchor = document.createElement('button');
+  document.body.append(anchor);
+  const onWatchStream = vi.fn();
+
+  const view = render(CallVolumePopover, {
+    props: {
+      open: true,
+      anchor,
+      userId: '@alice:example.org',
+      name: 'Alice',
+      onWatchStream,
+      watchingStream: false,
+    },
+  });
+  await tick();
+
+  const watch = screen.getByRole('button', { name: 'call.watchStream' });
+  expect(watch).toBeInTheDocument();
+
+  const user = userEvent.setup();
+  await user.click(watch);
+  await tick();
+
+  expect(onWatchStream).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: 'call.watchStream' })).toBeNull();
+
+  await view.rerender({
+    open: true,
+    anchor,
+    userId: '@alice:example.org',
+    name: 'Alice',
+    onWatchStream,
+    watchingStream: true,
+  });
+  await tick();
+
+  expect(screen.getByRole('button', { name: 'call.stopWatching' })).toBeInTheDocument();
+  anchor.remove();
+});

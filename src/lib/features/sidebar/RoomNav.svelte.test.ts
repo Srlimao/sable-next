@@ -18,6 +18,8 @@ import { adoptQuietRooms, setUnreadDot } from '#lib/rooms/quiet-rooms.svelte.js'
 import { roomNotifications, roomUnread } from '#lib/rooms/unread.js';
 import { setPreference } from '#lib/settings/preferences.svelte.js';
 import { bannerChanged } from '#lib/features/room/room-banner.svelte.js';
+import { CALL_MOVE_EVENT_TYPE } from '#lib/features/call/call-move.js';
+import { toasts } from '#lib/ui/toasts.svelte.js';
 import { mediaViewerState } from '#lib/ui/media/media-viewer-state.svelte.js';
 
 const roomsFixture = vi.hoisted(() => {
@@ -1869,4 +1871,309 @@ test('hover chat button on a voice room still opens chat without triggering onJo
 
   expect(onJoinVoice).not.toHaveBeenCalled();
   expect(onNavigate).toHaveBeenCalledWith('/rooms/!voice%3Aexample.org');
+});
+
+function voiceDragEvent(type: string): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    clientX: { value: 0 },
+    clientY: { value: 0 },
+    dataTransfer: {
+      value: {
+        setData: () => undefined,
+        setDragImage: () => undefined,
+        types: [],
+        effectAllowed: '',
+        dropEffect: '',
+      },
+    },
+    relatedTarget: { value: null, writable: true },
+  });
+  return event;
+}
+
+function voiceRowWrap(name: string): HTMLElement {
+  const wrap = row(name).closest('.room-row-wrap');
+  if (!(wrap instanceof HTMLElement)) {
+    throw new Error(`Missing .room-row-wrap for ${name}`);
+  }
+  return wrap;
+}
+
+function participantItem(label: string | RegExp): HTMLElement {
+  const li = screen.getByRole('button', { name: label }).closest('li');
+  if (!(li instanceof HTMLElement)) {
+    throw new Error(`Missing <li> for participant ${label}`);
+  }
+  return li;
+}
+
+test('dragging yourself from one voice room onto another calls onJoinVoice even when not a moderator', async () => {
+  visit('/rooms');
+  const voiceA = makeRoom({
+    room_id: '!voice-a:example.org',
+    name: 'Voice A',
+    room_kind: 'voice',
+    call_participants: ['@me:example.org'],
+  });
+  const voiceB = makeRoom({
+    room_id: '!voice-b:example.org',
+    name: 'Voice B',
+    room_kind: 'voice',
+  });
+  roomsFixture.rooms = [voiceA, voiceB];
+  core.rpc.members.permissions.mockResolvedValue({
+    can_kick: false,
+    own_power_level: 0,
+  } as RoomPermissionsView);
+  const onJoinVoice = vi.fn();
+  await mountNav({ onJoinVoice, callRoomId: '!voice-a:example.org' });
+
+  const source = participantItem('@me:example.org');
+  const target = voiceRowWrap('Voice B');
+  expect(source).toHaveAttribute('draggable', 'true');
+
+  source.dispatchEvent(voiceDragEvent('dragstart'));
+  target.dispatchEvent(voiceDragEvent('dragenter'));
+  target.dispatchEvent(voiceDragEvent('drop'));
+  document.dispatchEvent(voiceDragEvent('dragend'));
+
+  expect(onJoinVoice).toHaveBeenCalledExactlyOnceWith(voiceB, '/rooms/!voice-b%3Aexample.org');
+});
+
+test('non-moderator cannot drag other voice participants', async () => {
+  visit('/rooms');
+  const voiceA = makeRoom({
+    room_id: '!voice-a:example.org',
+    name: 'Voice A',
+    room_kind: 'voice',
+    call_participants: ['@alice:example.org'],
+  });
+  const voiceB = makeRoom({
+    room_id: '!voice-b:example.org',
+    name: 'Voice B',
+    room_kind: 'voice',
+  });
+  roomsFixture.rooms = [voiceA, voiceB];
+  core.rpc.members.permissions.mockResolvedValue({
+    can_kick: false,
+    own_power_level: 0,
+  } as RoomPermissionsView);
+  await mountNav();
+
+  await vi.waitFor(() => {
+    expect(core.rpc.members.permissions).toHaveBeenCalledWith({ room_id: '!voice-a:example.org' });
+  });
+  await tick();
+
+  expect(participantItem('@alice:example.org')).not.toHaveAttribute('draggable', 'true');
+});
+
+test('moderator dragging another participant onto a voice room sends moe.sable.call.move when joined', async () => {
+  visit('/rooms');
+  const voiceA = makeRoom({
+    room_id: '!voice-a:example.org',
+    name: 'Voice A',
+    room_kind: 'voice',
+    call_participants: ['@alice:example.org'],
+  });
+  const voiceB = makeRoom({
+    room_id: '!voice-b:example.org',
+    name: 'Voice B',
+    room_kind: 'voice',
+  });
+  roomsFixture.rooms = [voiceA, voiceB];
+  core.rpc.members.permissions.mockResolvedValue({
+    can_kick: true,
+    own_power_level: 50,
+  } as RoomPermissionsView);
+  core.rpc.members.member.mockResolvedValue({
+    user_id: '@alice:example.org',
+    display_name: 'Alice',
+    avatar_url: null,
+    real_name: 'Alice',
+    real_avatar_url: null,
+    power_level: 0,
+    membership: 'join',
+    member_ts: null,
+    kicked: false,
+    service: false,
+  });
+  core.rpc.messages.sendRawEvent.mockReset().mockResolvedValue('$move-1');
+  await mountNav();
+
+  const source = participantItem('@alice:example.org');
+  await vi.waitFor(() => {
+    expect(source).toHaveAttribute('draggable', 'true');
+  });
+
+  const target = voiceRowWrap('Voice B');
+  source.dispatchEvent(voiceDragEvent('dragstart'));
+  target.dispatchEvent(voiceDragEvent('dragenter'));
+  target.dispatchEvent(voiceDragEvent('drop'));
+  document.dispatchEvent(voiceDragEvent('dragend'));
+
+  await vi.waitFor(() => {
+    expect(core.rpc.messages.sendRawEvent).toHaveBeenCalledExactlyOnceWith({
+      room_id: '!voice-a:example.org',
+      event_type: CALL_MOVE_EVENT_TYPE,
+      content: {
+        v: 1,
+        target_user_id: '@alice:example.org',
+        target_room_id: '!voice-b:example.org',
+      },
+      persona: null,
+    });
+  });
+});
+
+test('moderator dragging participant into room they have not joined shows toast and skips sendRawEvent', async () => {
+  visit('/rooms');
+  const voiceA = makeRoom({
+    room_id: '!voice-a:example.org',
+    name: 'Voice A',
+    room_kind: 'voice',
+    call_participants: ['@alice:example.org'],
+  });
+  const voiceB = makeRoom({
+    room_id: '!voice-b:example.org',
+    name: 'Voice B',
+    display_name: 'Voice B',
+    room_kind: 'voice',
+  });
+  roomsFixture.rooms = [voiceA, voiceB];
+  core.rpc.members.permissions.mockResolvedValue({
+    can_kick: true,
+    own_power_level: 50,
+  } as RoomPermissionsView);
+  core.rpc.members.member.mockResolvedValue(null);
+  core.rpc.messages.sendRawEvent.mockReset().mockResolvedValue('$move-1');
+  for (const toast of toasts.items) toasts.dismiss(toast.id);
+  onTestFinished(() => {
+    for (const toast of toasts.items) toasts.dismiss(toast.id);
+  });
+  await mountNav();
+
+  const source = participantItem('@alice:example.org');
+  await vi.waitFor(() => {
+    expect(source).toHaveAttribute('draggable', 'true');
+  });
+
+  const target = voiceRowWrap('Voice B');
+  source.dispatchEvent(voiceDragEvent('dragstart'));
+  target.dispatchEvent(voiceDragEvent('dragenter'));
+  target.dispatchEvent(voiceDragEvent('drop'));
+  document.dispatchEvent(voiceDragEvent('dragend'));
+
+  await vi.waitFor(() => {
+    expect(toasts.items.some((toast) => toast.tone === 'error' && toast.message.includes('call.moveTargetNotInRoom'))).toBe(true);
+  });
+  expect(core.rpc.messages.sendRawEvent).not.toHaveBeenCalled();
+});
+
+test('dropping participant onto text room or voice room without moderator permission does not move', async () => {
+  visit('/rooms');
+  const voiceA = makeRoom({
+    room_id: '!voice-a:example.org',
+    name: 'Voice A',
+    room_kind: 'voice',
+    call_participants: ['@alice:example.org'],
+  });
+  const voiceB = makeRoom({
+    room_id: '!voice-b:example.org',
+    name: 'Voice B',
+    room_kind: 'voice',
+  });
+  const general = makeRoom({
+    room_id: '!general:example.org',
+    name: 'General',
+    room_kind: 'text',
+  });
+  roomsFixture.rooms = [voiceA, voiceB, general];
+  core.rpc.members.permissions.mockImplementation(({ room_id }: { room_id: string }) =>
+    Promise.resolve({
+      can_kick: room_id === '!voice-a:example.org',
+      own_power_level: room_id === '!voice-a:example.org' ? 50 : 0,
+    } as RoomPermissionsView)
+  );
+  core.rpc.messages.sendRawEvent.mockReset().mockResolvedValue('$move-1');
+  const onJoinVoice = vi.fn();
+  await mountNav({ onJoinVoice });
+
+  const source = participantItem('@alice:example.org');
+  await vi.waitFor(() => {
+    expect(source).toHaveAttribute('draggable', 'true');
+  });
+
+  const textWrap = voiceRowWrap('General');
+  source.dispatchEvent(voiceDragEvent('dragstart'));
+  textWrap.dispatchEvent(voiceDragEvent('dragenter'));
+  textWrap.dispatchEvent(voiceDragEvent('drop'));
+
+  const voiceBWrap = voiceRowWrap('Voice B');
+  voiceBWrap.dispatchEvent(voiceDragEvent('dragenter'));
+  voiceBWrap.dispatchEvent(voiceDragEvent('drop'));
+  document.dispatchEvent(voiceDragEvent('dragend'));
+
+  await Promise.resolve();
+  expect(onJoinVoice).not.toHaveBeenCalled();
+  expect(core.rpc.messages.sendRawEvent).not.toHaveBeenCalled();
+});
+
+test('right-clicking a sharing participant shows Watch stream and Stop watching in active call', async () => {
+  visit('/rooms');
+  const voice = makeRoom({
+    room_id: '!voice:example.org',
+    name: 'Lounge',
+    room_kind: 'voice',
+    call_participants: ['@bob:example.org', '@carol:example.org'],
+    screen_sharers: ['@bob:example.org'],
+  });
+  roomsFixture.rooms = [voice];
+  const onWatchStream = vi.fn();
+
+  const view = await mountNav({
+    onWatchStream,
+    callRoomId: '!voice:example.org',
+    callSharingUserIds: new Set(['@bob:example.org']),
+    watchedCallUserIds: new Set(),
+  });
+
+  // Participant NOT sharing should not have Watch stream button.
+  await user.pointer({ keys: '[MouseRight]', target: participantItem('@carol:example.org') });
+  expect(await screen.findByRole('slider', { name: 'call.participantVolume:@carol:example.org' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'call.watchStream' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'call.stopWatching' })).toBeNull();
+
+  // Close popover by pressing Escape, then right-click sharing participant @bob.
+  await user.keyboard('{Escape}');
+  await user.pointer({ keys: '[MouseRight]', target: participantItem(/^@bob:example\.org/) });
+  const watch = await screen.findByRole('button', { name: 'call.watchStream' });
+  await user.click(watch);
+
+  expect(onWatchStream).toHaveBeenCalledExactlyOnceWith(
+    voice,
+    '@bob:example.org',
+    '/rooms/!voice%3Aexample.org'
+  );
+
+  // When already watching @bob in the active call, context menu shows Stop watching.
+  onWatchStream.mockClear();
+  await view.rerender({
+    onWatchStream,
+    callRoomId: '!voice:example.org',
+    callSharingUserIds: new Set(['@bob:example.org']),
+    watchedCallUserIds: new Set(['@bob:example.org']),
+  });
+  await tick();
+
+  await user.pointer({ keys: '[MouseRight]', target: participantItem(/^@bob:example\.org/) });
+  const stopWatching = await screen.findByRole('button', { name: 'call.stopWatching' });
+  await user.click(stopWatching);
+
+  expect(onWatchStream).toHaveBeenCalledExactlyOnceWith(
+    voice,
+    '@bob:example.org',
+    '/rooms/!voice%3Aexample.org'
+  );
 });

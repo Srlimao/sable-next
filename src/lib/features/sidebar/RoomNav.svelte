@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack, type Component } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import type { RoomListItemView } from '#src/generated/protocol';
@@ -14,7 +15,7 @@
     roomPathParamFromId,
     useRoomList,
   } from '#lib/rooms/room-list.svelte.js';
-  import { SvelteSet } from 'svelte/reactivity';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import ChatCircleIcon from 'phosphor-svelte/lib/ChatCircleIcon';
   import ChatsIcon from 'phosphor-svelte/lib/ChatsIcon';
   import EyeSlashIcon from 'phosphor-svelte/lib/EyeSlashIcon';
@@ -57,6 +58,7 @@
 
   import type { CallVoiceState } from '#lib/features/call/call-session.svelte.js';
   import { sendCallDisconnect } from '#lib/features/call/call-disconnect.js';
+  import { sendCallMove } from '#lib/features/call/call-move.js';
   import CallVolumePopover from '#lib/features/call/CallVolumePopover.svelte';
   import { maybeUseMusicSession } from '#lib/features/music/music-session.svelte.js';
   import { isMusicBotUserId } from '#lib/features/music/music-bot-identity.js';
@@ -96,6 +98,10 @@
     type SpaceTreeSpace,
   } from './space-tree.js';
   import { unreadLabel } from './unread-label.js';
+  import {
+    createVoiceParticipantDrag,
+    type VoiceParticipantDragItem,
+  } from './voice-participant-drag.js';
 
   const ESTIMATED_ROW_HEIGHT = 36;
   const OVERSCAN_ROWS = 10;
@@ -189,6 +195,7 @@
   }
 
   interface Props {
+    mobile?: boolean;
     pathname?: string;
     spaceId?: string;
     roomId?: string;
@@ -199,12 +206,16 @@
     callRoomId?: string | null;
     callParticipants?: readonly string[];
     callVoiceStates?: ReadonlyMap<string, CallVoiceState>;
+    callSharingUserIds?: ReadonlySet<string>;
+    watchedCallUserIds?: ReadonlySet<string>;
     onCallVolume?: (userId: string, volume: number) => void;
+    onWatchStream?: (room: RoomListItemView, userId: string, href: string) => void;
     pinnedSpaceIds?: ReadonlySet<string>;
     onTogglePin?: (roomId: string) => void;
   }
 
   let {
+    mobile = false,
     pathname = page.url.pathname,
     spaceId = page.params.spaceId,
     roomId = page.params.roomId,
@@ -215,7 +226,10 @@
     callRoomId = null,
     callParticipants = [],
     callVoiceStates = new Map(),
+    callSharingUserIds = new Set(),
+    watchedCallUserIds = new Set(),
     onCallVolume,
+    onWatchStream,
     pinnedSpaceIds = new Set(),
     onTogglePin,
   }: Props = $props();
@@ -565,6 +579,191 @@
     return item.kind === 'room';
   }
 
+  const voiceDrag = createVoiceParticipantDrag();
+  let draggedParticipant = $state.raw<VoiceParticipantDragItem | null>(null);
+  let dropTargetRoomId = $state<string | null>(null);
+  const voiceModPermissions = new SvelteMap<string, boolean>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- non-reactive deduplication cache
+  const checkedVoiceRooms = new Set<string>();
+  let voicePermEpoch = 0;
+
+  function voiceRowParticipants(room: RoomListItemView): string[] {
+    const raw =
+      room.room_id === callRoomId && callParticipants.length > 0
+        ? callParticipants
+        : room.call_participants;
+    return raw.filter(
+      (id) => !isMusicBotUserId(id, music?.effectiveBotUserId, core.session?.user_id)
+    );
+  }
+
+  let visibleVoiceRooms = $derived.by(() => {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local deduplication set
+    const seen = new Set<string>();
+    const list: RoomListItemView[] = [];
+    for (const item of [...favourites, ...rooms, ...visibleSubspaces.filter(isRoom)]) {
+      const room = item.room;
+      if (!room || room.room_kind !== 'voice' || room.state !== 'joined') continue;
+      if (seen.has(room.room_id)) continue;
+      seen.add(room.room_id);
+      list.push(room);
+    }
+    return list;
+  });
+
+  let hasOtherVoiceParticipants = $derived.by(() => {
+    if (mobile) return false;
+    const ownUserId = core.session?.user_id;
+    return visibleVoiceRooms.some((room) =>
+      voiceRowParticipants(room).some((id) => id !== ownUserId)
+    );
+  });
+
+  let lastPermAccountRevision: unknown = Symbol('init');
+  $effect(() => {
+    const rev = core.accountRevision;
+    if (rev !== lastPermAccountRevision) {
+      lastPermAccountRevision = rev;
+      untrack(() => {
+        checkedVoiceRooms.clear();
+        voiceModPermissions.clear();
+        ++voicePermEpoch;
+      });
+    }
+    if (!hasOtherVoiceParticipants) return;
+    const permissions = core.rpc.members?.permissions;
+    if (!permissions) return;
+    const epoch = voicePermEpoch;
+    for (const room of visibleVoiceRooms) {
+      if (checkedVoiceRooms.has(room.room_id)) continue;
+      checkedVoiceRooms.add(room.room_id);
+      const id = room.room_id;
+      void permissions({ room_id: id })
+        .then((perms) => {
+          if (epoch !== voicePermEpoch) return;
+          voiceModPermissions.set(id, Boolean(perms.can_kick || perms.own_power_level >= 50));
+        })
+        .catch(() => {});
+    }
+  });
+
+  function canDragVoiceParticipant(sourceRoomId: string, userId: string): boolean {
+    return !mobile && (userId === core.session?.user_id || voiceModPermissions.get(sourceRoomId) === true);
+  }
+
+  function canDropVoiceParticipant(source: VoiceParticipantDragItem, targetRoomId: string): boolean {
+    if (mobile || source.roomId === targetRoomId) return false;
+    const target = roomList.byId(targetRoomId);
+    if (!target || target.room_kind !== 'voice' || target.state !== 'joined') return false;
+    if (source.userId === core.session?.user_id) return true;
+    return (
+      voiceModPermissions.get(source.roomId) === true &&
+      voiceModPermissions.get(targetRoomId) === true
+    );
+  }
+
+  async function handleVoiceParticipantDrop(
+    source: VoiceParticipantDragItem,
+    targetRoomId: string
+  ): Promise<void> {
+    const targetRoom = roomList.byId(targetRoomId);
+    if (
+      !targetRoom ||
+      targetRoom.room_kind !== 'voice' ||
+      targetRoom.state !== 'joined' ||
+      source.roomId === targetRoomId
+    ) {
+      return;
+    }
+
+    if (source.userId === core.session?.user_id) {
+      const href = roomHrefForId(targetRoomId);
+      if (onJoinVoice) onJoinVoice(targetRoom, href);
+      else navigateTo(href);
+      return;
+    }
+
+    const name = peerProfiles.get(source.userId)?.display_name ?? source.userId;
+    if (core.rpc.members?.member) {
+      const member = await core.rpc.members
+        .member({ room_id: targetRoomId, user_id: source.userId })
+        .catch(() => undefined);
+      if (member !== undefined && (member === null || member.membership !== 'join')) {
+        toasts.error(
+          i18n.t('call.moveTargetNotInRoom', { name, room: targetRoom.display_name })
+        );
+        return;
+      }
+    }
+
+    try {
+      await sendCallMove(core.rpc, source.roomId, source.userId, targetRoomId);
+    } catch {
+      toasts.error(i18n.t('call.moveFailed', { name }));
+    }
+  }
+
+  function roomHrefForId(targetRoomId: string): string {
+    const matchingRow = [...favourites, ...rooms, ...visibleSubspaces.filter(isRoom)].find(
+      (row) => row.roomId === targetRoomId
+    );
+    return matchingRow ? roomHref(matchingRow) : roomSectionPath(roomList.rooms, targetRoomId);
+  }
+
+  function isParticipantSharing(targetRoomId: string, userId: string): boolean {
+    if (targetRoomId === callRoomId) {
+      if (callSharingUserIds.has(userId)) return true;
+      for (const [key, state] of callVoiceStates) {
+        if ((key === userId || key.startsWith(`${userId}#`)) && state.screen) return true;
+      }
+    }
+    return roomList.byId(targetRoomId)?.screen_sharers.includes(userId) ?? false;
+  }
+
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- cached stable attachments
+  const voiceDropAttachments = new Map<string, Attachment<HTMLElement>>();
+  function voiceDropTarget(roomId: string): Attachment<HTMLElement> {
+    let attachment = voiceDropAttachments.get(roomId);
+    if (!attachment) {
+      attachment = voiceDrag.dropTarget(roomId, {
+        canDrop: (source) => canDropVoiceParticipant(source, roomId),
+        onHover: (hoveredId) => {
+          dropTargetRoomId = hoveredId;
+        },
+        onDrop: (source, targetId) => {
+          void handleVoiceParticipantDrop(source, targetId);
+        },
+      });
+      voiceDropAttachments.set(roomId, attachment);
+    }
+    return attachment;
+  }
+
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- cached stable attachments
+  const voiceDragAttachments = new Map<string, Attachment<HTMLElement>>();
+  function voiceDragAttachment(roomId: string, userId: string): Attachment<HTMLElement> {
+    const key = `${roomId}\0${userId}`;
+    let attachment = voiceDragAttachments.get(key);
+    if (!attachment) {
+      attachment = voiceDrag.draggable({ roomId, userId }, (next) => {
+        draggedParticipant = next;
+      });
+      voiceDragAttachments.set(key, attachment);
+    }
+    return attachment;
+  }
+
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- cached stable accessors
+  const voiceDragAccessors = new Map<string, (userId: string) => Attachment<HTMLElement>>();
+  function dragAccessorFor(roomId: string): (userId: string) => Attachment<HTMLElement> {
+    let accessor = voiceDragAccessors.get(roomId);
+    if (!accessor) {
+      accessor = (userId) => voiceDragAttachment(roomId, userId);
+      voiceDragAccessors.set(roomId, accessor);
+    }
+    return accessor;
+  }
+
   let sectionUnread = $derived(
     sectionRooms.some((item) => {
       const room = item.room;
@@ -675,7 +874,16 @@
     {@const sidebarThreads = !collapsed && !closed ? (threadSidebar?.rows(item.roomId) ?? []) : []}
     {@const selectedThread = active && sidebarThreads.some((thread) => thread.id === linkedThread)}
     {@const revision = room?.latest_event?.event_id ?? ''}
-    <div class={['room-row-wrap', { 'closed-row': closed }]} data-row-key={item.key}>
+    <div
+      class={[
+        'room-row-wrap',
+        { 'closed-row': closed, 'voice-drop-target': dropTargetRoomId === item.roomId },
+      ]}
+      data-row-key={item.key}
+      {@attach !mobile && room?.room_kind === 'voice' && room.state === 'joined'
+        ? voiceDropTarget(item.roomId)
+        : undefined}
+    >
       <RoomThreadLines threads={item.threads} {collapsed} />
       {#snippet roomTrigger({ props }: { props: Record<string, unknown> })}
         <!-- eslint-disable svelte/no-navigation-without-resolve -- roomHref() resolves the route itself -->
@@ -905,6 +1113,7 @@
       {/each}
     {/if}
     {#if room && (voicePlacement === 'both' || voicePlacement === 'below') && live > 0}
+      {@const roomCanDrop = !mobile && room.room_kind === 'voice' && room.state === 'joined'}
       <CallParticipantList
         {participants}
         screenSharers={room.screen_sharers}
@@ -916,6 +1125,12 @@
         onParticipant={(event, userId) => {
           openParticipant(event, room.room_id, userId);
         }}
+        canDragParticipant={mobile ? undefined : (userId) => canDragVoiceParticipant(room.room_id, userId)}
+        isDraggedParticipant={(userId) =>
+          draggedParticipant?.roomId === room.room_id && draggedParticipant?.userId === userId}
+        dragAttachment={mobile ? undefined : dragAccessorFor(room.room_id)}
+        dropAttachment={roomCanDrop ? voiceDropTarget(room.room_id) : undefined}
+        dropActive={dropTargetRoomId === room.room_id}
       />
     {/if}
   {/snippet}
@@ -984,7 +1199,11 @@
     </div>
   {/snippet}
 
-  <div class="room-nav-content" {@attach rowWindow.scroller}>
+  <div
+    class="room-nav-content"
+    {@attach rowWindow.scroller}
+    {@attach mobile ? undefined : voiceDrag.autoScroll()}
+  >
     <RoomNavActions {pathname} {activeSpace} {collapsed} {onNavigate} />
 
     {#if !collapsed && activeSpace && preferences.showSpaceEvents && calendarRooms.length > 0}
@@ -1113,12 +1332,19 @@
 
 {#if volumeTarget}
   {@const target = volumeTarget}
+  {@const targetRoom = roomList.byId(target.roomId)}
+  {@const sharing = isParticipantSharing(target.roomId, target.userId)}
+  {@const watching = target.roomId === callRoomId && watchedCallUserIds.has(target.userId)}
   <CallVolumePopover
     bind:open={volumeOpen}
     anchor={target.anchor}
     userId={target.userId}
     name={target.name}
     onVolumeChange={onCallVolume}
+    watchingStream={watching}
+    onWatchStream={sharing && targetRoom && onWatchStream
+      ? () => onWatchStream(targetRoom, target.userId, roomHrefForId(target.roomId))
+      : undefined}
     onDisconnect={canDisconnectTarget ? () => void disconnectTarget(target) : undefined}
   />
 {/if}
@@ -1426,6 +1652,12 @@
   .thread-row .room-row {
     font-size: var(--font-size-small);
     min-height: 1.875rem;
+  }
+
+  .room-row-wrap.voice-drop-target .room-row {
+    background: color-mix(in srgb, var(--primary-main) 14%, var(--bg-container-hover));
+    box-shadow: inset 0 0 0 2px var(--primary-main);
+    color: var(--bg-on-container);
   }
 
   .thread-row :global(svg) {

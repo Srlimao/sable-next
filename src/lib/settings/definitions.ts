@@ -553,6 +553,7 @@ const SETTINGS = {
   soundsDeafenOnVolume: range(0, 2.0, 1, { device: true }),
   soundsDeafenOffVolume: range(0, 2.0, 1, { device: true }),
   soundsScreenshareStartVolume: range(0, 2.0, 1, { device: true }),
+  soundsPeerScreenshareStartVolume: range(0, 2.0, 1, { device: true }),
   soundsScreenshareStopVolume: range(0, 2.0, 1, { device: true }),
   soundsCallJoinVolume: range(0, 2.0, 1, { device: true }),
   soundsCallLeaveVolume: range(0, 2.0, 1, { device: true }),
