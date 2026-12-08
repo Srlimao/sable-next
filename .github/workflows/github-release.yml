@@ -22,6 +22,14 @@ on:
         description: 'App display name (defaults to repo variable VITE_APP_NAME or Dunhascord)'
         required: false
         type: string
+      previous_tag:
+        description: 'Optional previous tag to diff commits from (auto-detected if empty)'
+        required: false
+        type: string
+      notes:
+        description: 'Optional extra release notes prepended above the auto-generated changelog'
+        required: false
+        type: string
 
 permissions: {}
 
@@ -52,6 +60,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
 
       - name: Resolve release version
@@ -117,6 +127,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
 
       - name: Download web assets
@@ -139,6 +151,17 @@ jobs:
           pnpm --dir electron package --win
           ls -lh electron/release
 
+      - name: Generate release notes
+        shell: bash
+        env:
+          TAG: ${{ needs.build-web.outputs.tag }}
+          FLAVOR: ${{ needs.build-web.outputs.flavor }}
+          INPUT_NOTES: ${{ inputs.notes }}
+          PREVIOUS_TAG: ${{ inputs.previous_tag }}
+        run: |
+          node scripts/ci/release-notes.mjs electron/release/release-notes.md
+          cat electron/release/release-notes.md
+
       - name: Publish GitHub Release
         shell: bash
         env:
@@ -158,6 +181,7 @@ jobs:
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --notes-file electron/release/release-notes.md --repo "$GITHUB_REPOSITORY"
           else
             extra_args=()
             if [ "$FLAVOR" = "nightly" ]; then
@@ -167,6 +191,6 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "$VITE_APP_NAME $VERSION ($FLAVOR)" \
-              --notes "Windows setup built from commit $GITHUB_SHA ($FLAVOR flavor)." \
+              --notes-file electron/release/release-notes.md \
               "${extra_args[@]}"
           fi
