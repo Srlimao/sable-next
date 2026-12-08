@@ -4,7 +4,8 @@ import workletUrl from './screen-audio-worklet.js?url&no-inline';
 export type ScreenAudioChoice =
   | { kind: 'none' }
   | { kind: 'system'; exclude: string[]; workaround?: boolean }
-  | { kind: 'apps'; include: string[]; workaround?: boolean };
+  | { kind: 'apps'; include: string[]; workaround?: boolean }
+  | { kind: 'window'; sourceId: string; name?: string };
 
 const SAMPLE_RATE = 48_000;
 

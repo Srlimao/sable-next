@@ -2,19 +2,37 @@
 
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
-import { expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+const platform = vi.hoisted(() => ({
+  lastScreenAudioEnabled: vi.fn(() => true),
+  screenAudioSupported: vi.fn(() => true),
+  screenAudioSystemSupported: vi.fn(() => true),
+}));
+vi.mock('#lib/platform/screen-audio.js', () => platform);
 
 import ScreenSharePickerDialog from './ScreenSharePickerDialog.svelte';
 
 const sources = [
   { id: 'screen:0:0', name: 'Entire screen', thumbnail: 'data:image/png;base64,' },
-  { id: 'window:42:0', name: 'Firefox', thumbnail: 'data:image/png;base64,' },
+  { id: 'window:42:0', name: 'Firefox', thumbnail: '' },
+  { id: 'window:99:0', name: 'Sable', thumbnail: '', isSelf: true },
 ];
 
-function open() {
+beforeEach(() => {
+  platform.lastScreenAudioEnabled.mockReturnValue(true);
+  platform.screenAudioSupported.mockReturnValue(true);
+  platform.screenAudioSystemSupported.mockReturnValue(true);
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+function open(customSources = sources) {
   const onShare = vi.fn();
   const onCancel = vi.fn();
-  render(ScreenSharePickerDialog, { sources, onShare, onCancel });
+  render(ScreenSharePickerDialog, { sources: customSources, onShare, onCancel });
   return { onShare, onCancel, user: userEvent.setup() };
 }
 
@@ -25,21 +43,53 @@ test('groups screens apart from windows', async () => {
   expect(screen.getByRole('heading', { name: 'Windows' })).toBeTruthy();
 });
 
-test('shares the first screen unless another source is picked', async () => {
+test('shares the first screen with system audio by default', async () => {
   const { onShare, user } = open();
 
   await user.click(await screen.findByRole('button', { name: 'Share' }));
 
-  expect(onShare).toHaveBeenCalledWith('screen:0:0');
+  expect(onShare).toHaveBeenCalledWith({
+    id: 'screen:0:0',
+    audio: { kind: 'system', exclude: [] },
+  });
 });
 
-test('shares the window that was picked', async () => {
+test('shares the picked window with window-only audio', async () => {
   const { onShare, user } = open();
 
   await user.click(await screen.findByRole('radio', { name: 'Firefox' }));
   await user.click(screen.getByRole('button', { name: 'Share' }));
 
-  expect(onShare).toHaveBeenCalledWith('window:42:0');
+  expect(onShare).toHaveBeenCalledWith({
+    id: 'window:42:0',
+    audio: { kind: 'window', sourceId: 'window:42:0', name: 'Firefox' },
+  });
+});
+
+test('unchecking audio shares with kind none', async () => {
+  const { onShare, user } = open();
+
+  await user.click(await screen.findByRole('radio', { name: 'Firefox' }));
+  await user.click(screen.getByRole('checkbox'));
+  await user.click(screen.getByRole('button', { name: 'Share' }));
+
+  expect(onShare).toHaveBeenCalledWith({
+    id: 'window:42:0',
+    audio: { kind: 'none' },
+  });
+});
+
+test('disables audio when selecting own window', async () => {
+  const { onShare, user } = open();
+
+  await user.click(await screen.findByRole('radio', { name: 'Sable' }));
+  expect(screen.getByRole('checkbox')).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Share' }));
+
+  expect(onShare).toHaveBeenCalledWith({
+    id: 'window:99:0',
+    audio: { kind: 'none' },
+  });
 });
 
 test('cancelling shares nothing', async () => {

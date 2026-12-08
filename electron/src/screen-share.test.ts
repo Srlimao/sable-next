@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { screenShareStreams } from './screen-share';
+import { screenShareStreams, windowHwndFromSourceId } from './screen-share';
 
 const source = { id: 'screen:0:0', name: 'Screen 1' };
 
@@ -35,4 +35,11 @@ test.each(['22.6.0', '23.2.0', '25.0.0'])('never adds loopback audio on Darwin %
 
 test('leaves Linux audio capture unchanged', () => {
   expect(screenShareStreams(source, true, 'linux', '10.0.26100')).toEqual({ video: source });
+});
+
+test('extracts Win32 HWND from Electron window source ids', () => {
+  expect(windowHwndFromSourceId('window:123456:0')).toBe('123456');
+  expect(windowHwndFromSourceId('window:42:1')).toBe('42');
+  expect(windowHwndFromSourceId('screen:0:0')).toBeNull();
+  expect(windowHwndFromSourceId('window:abc:0')).toBeNull();
 });

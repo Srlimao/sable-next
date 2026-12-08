@@ -21,6 +21,7 @@ import { toasts } from '#lib/ui/toasts.svelte.js';
 const screenAudio = vi.hoisted(() => ({
   screenAudioSupported: vi.fn(() => false),
   captureScreenAudio: vi.fn<() => Promise<MediaStreamTrack>>(),
+  consumePendingScreenAudioChoice: vi.fn(() => undefined as unknown),
   stopScreenAudio: vi.fn(() => Promise.resolve()),
   unmuteScreenAudio: vi.fn(() => Promise.resolve()),
 }));
@@ -1031,6 +1032,34 @@ test('shares no audio when the reader chose none', async () => {
 
   expect(screenAudio.captureScreenAudio).not.toHaveBeenCalled();
   expect(participant.publishTrack).not.toHaveBeenCalled();
+  screenAudio.screenAudioSupported.mockReturnValue(false);
+});
+
+test('consumes pending window audio choice from the picker and clears it on cancel', async () => {
+  const fixture = roomFixture();
+  withPublishing(fixture);
+  screenAudio.screenAudioSupported.mockReturnValue(true);
+  screenAudio.captureScreenAudio.mockClear();
+  const windowChoice = { kind: 'window' as const, sourceId: 'window:42:0', name: 'Game' };
+  screenAudio.consumePendingScreenAudioChoice
+    .mockReturnValueOnce(undefined)
+    .mockReturnValueOnce(windowChoice);
+  screenAudio.captureScreenAudio.mockResolvedValueOnce(audioTrackStub());
+
+  const transport = createLivekitTransport({ encryptMedia: false, createRoom: () => fixture.room });
+  await transport.connect(connectOptions);
+  await transport.capabilities.screenShare?.setEnabled(true);
+
+  expect(screenAudio.captureScreenAudio).toHaveBeenCalledWith(windowChoice);
+
+  fixture.localParticipant.setScreenShareEnabled.mockRejectedValueOnce(
+    new DOMException('cancelled', 'AbortError')
+  );
+  screenAudio.consumePendingScreenAudioChoice.mockClear();
+  await expect(transport.capabilities.screenShare?.setEnabled(true)).rejects.toThrow();
+  expect(screenAudio.consumePendingScreenAudioChoice).toHaveBeenCalledTimes(2);
+
+  await transport.disconnect();
   screenAudio.screenAudioSupported.mockReturnValue(false);
 });
 

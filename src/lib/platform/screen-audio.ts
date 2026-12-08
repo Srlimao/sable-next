@@ -11,8 +11,11 @@ import { sleep } from '#lib/sleep.js';
 export const SCREEN_AUDIO_LABELS = ['Sable screen audio', 'vencord-screen-share'];
 
 const CHOICE_KEY = 'sable-screen-audio-choice';
+const AUDIO_ENABLED_KEY = 'sable-screen-audio-enabled';
 const DEVICE_ATTEMPTS = 20;
 const DEVICE_POLL_MS = 100;
+
+let pendingChoice: ScreenAudioChoice | undefined;
 
 const names = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : [];
@@ -25,7 +28,43 @@ function parseChoice(value: unknown): ScreenAudioChoice {
     return { kind: 'system', exclude: names(choice.exclude), ...workaround };
   if (choice.kind === 'apps')
     return { kind: 'apps', include: names(choice.include), ...workaround };
+  if (choice.kind === 'window' && typeof choice.sourceId === 'string' && choice.sourceId)
+    return {
+      kind: 'window',
+      sourceId: choice.sourceId,
+      ...(typeof choice.name === 'string' && choice.name ? { name: choice.name } : {}),
+    };
   return { kind: 'none' };
+}
+
+export function lastScreenAudioEnabled(): boolean {
+  try {
+    const stored = localStorage.getItem(AUDIO_ENABLED_KEY);
+    if (stored === 'true') return true;
+    if (stored === 'false') return false;
+  } catch {
+    return true;
+  }
+  const legacy = readJson(CHOICE_KEY, parseChoice, { kind: 'system', exclude: [] });
+  return legacy.kind !== 'none';
+}
+
+export function rememberScreenAudioEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(AUDIO_ENABLED_KEY, String(enabled));
+  } catch {
+    console.debug('[sable call] screen audio enabled state not persisted');
+  }
+}
+
+export function setPendingScreenAudioChoice(choice: ScreenAudioChoice | undefined): void {
+  pendingChoice = choice;
+}
+
+export function consumePendingScreenAudioChoice(): ScreenAudioChoice | undefined {
+  const choice = pendingChoice;
+  pendingChoice = undefined;
+  return choice;
 }
 
 export function lastScreenAudioChoice(): ScreenAudioChoice {
@@ -93,7 +132,10 @@ export async function captureScreenAudio(
 ): Promise<MediaStreamTrack> {
   const electron = electronBridge();
   if (!electron) throw new Error('screen audio unsupported');
-  if (electron.platform === 'win32' || (electron.screenAudioAvailable && selection.kind === 'apps'))
+  if (
+    electron.platform === 'win32' ||
+    (electron.screenAudioAvailable && (selection.kind === 'apps' || selection.kind === 'window'))
+  )
     return startScreenAudioStream(selection);
   try {
     const label = await electron.startScreenAudio(selection);

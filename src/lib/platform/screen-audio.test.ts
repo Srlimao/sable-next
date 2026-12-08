@@ -10,9 +10,13 @@ vi.mock('./screen-audio-stream', () => stream);
 
 import {
   captureScreenAudio,
+  consumePendingScreenAudioChoice,
   lastScreenAudioChoice,
+  lastScreenAudioEnabled,
+  rememberScreenAudioEnabled,
   screenAudioPicksMany,
   screenAudioSupported,
+  setPendingScreenAudioChoice,
   stopScreenAudio,
   listScreenAudioApps,
   screenAudioAppLabel,
@@ -141,4 +145,26 @@ test('Windows Electron uses native audio on supported builds', async () => {
 
   bridge.screenAudioAvailable = false;
   expect(screenAudioSupported()).toBe(false);
+});
+
+test('streams window audio natively and persists audio enabled preference', async () => {
+  vi.stubGlobal('sableElectron', {
+    platform: 'win32',
+    screenAudioAvailable: true,
+    stopScreenAudio: vi.fn(() => Promise.resolve()),
+  });
+  const selection = { kind: 'window' as const, sourceId: 'window:77:0', name: 'Game' };
+  await captureScreenAudio(selection);
+  expect(stream.startScreenAudioStream).toHaveBeenCalledWith(selection);
+
+  localStorage.removeItem('sable-screen-audio-enabled');
+  localStorage.removeItem('sable-screen-audio-choice');
+  expect(lastScreenAudioEnabled()).toBe(true);
+  rememberScreenAudioEnabled(false);
+  expect(lastScreenAudioEnabled()).toBe(false);
+  localStorage.removeItem('sable-screen-audio-enabled');
+
+  setPendingScreenAudioChoice(selection);
+  expect(consumePendingScreenAudioChoice()).toEqual(selection);
+  expect(consumePendingScreenAudioChoice()).toBeUndefined();
 });

@@ -24,15 +24,17 @@ import type {
   PlayTogetherRumbleEvent,
 } from '../../src/lib/platform/play-together-types';
 
-interface ScreenShareCandidate {
-  id: string;
-  name: string;
-  thumbnail: string;
-}
+import type {
+  ScreenShareCandidate,
+  ScreenShareCandidateUpdate,
+  ScreenSharePickResult,
+} from '../../src/lib/platform/electron';
 
-type ScreenSharePick = (sources: ScreenShareCandidate[]) => Promise<string | null>;
+type ScreenSharePick = (sources: ScreenShareCandidate[]) => Promise<ScreenSharePickResult | null>;
 
 let screenSharePick: ScreenSharePick | null = null;
+let activePickRequest: number | null = null;
+const thumbnailListeners = new Set<(updates: ScreenShareCandidateUpdate[]) => void>();
 
 contextBridge.exposeInMainWorld(
   '__SABLE_AUTO_UPDATE__',
@@ -40,13 +42,25 @@ contextBridge.exposeInMainWorld(
 );
 
 ipcRenderer.on('sable-pick-screen', (_event, request: number, sources: ScreenShareCandidate[]) => {
+  activePickRequest = request;
   const pick = screenSharePick ?? (() => Promise.resolve(null));
   void pick(sources)
     .catch(() => null)
-    .then((id) => {
-      ipcRenderer.send('sable-screen-picked', request, id);
+    .then((reply) => {
+      if (activePickRequest === request) activePickRequest = null;
+      ipcRenderer.send('sable-screen-picked', request, reply);
     });
 });
+
+ipcRenderer.on(
+  'sable-screen-thumbnails',
+  (_event, request: number, updates: ScreenShareCandidateUpdate[]) => {
+    if (request !== activePickRequest) return;
+    for (const listener of thumbnailListeners) {
+      listener(updates);
+    }
+  }
+);
 
 contextBridge.exposeInMainWorld('sableElectron', {
   setCallShortcuts: (bindings: DesktopCallShortcut[]) =>
@@ -244,6 +258,12 @@ contextBridge.exposeInMainWorld('sableElectron', {
     screenSharePick = pick;
     return () => {
       if (screenSharePick === pick) screenSharePick = null;
+    };
+  },
+  onScreenShareThumbnails: (callback: (updates: ScreenShareCandidateUpdate[]) => void) => {
+    thumbnailListeners.add(callback);
+    return () => {
+      thumbnailListeners.delete(callback);
     };
   },
 });

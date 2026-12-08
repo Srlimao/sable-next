@@ -1352,12 +1352,12 @@ test('a screen shared without its sound is reported as a sound failure', async (
   const session = new CallSession(client, { createTransport: () => transport });
   await session.join('!room:example.org', { microphone: true, camera: false });
 
-  await session.shareScreenWith({ kind: 'system', exclude: [] });
+  await session.toggleScreenShare();
 
   expect(session.deviceError).toBe('screenAudio');
 });
 
-test('the screen sound picker precedes the screen share when sound can be captured', async () => {
+test('toggling screen share starts immediately without a separate audio dialog even when screen audio is supported', async () => {
   const { client, transport } = harness();
   const setEnabled = vi.fn(() => Promise.resolve());
   transport.capabilities = { screenShare: { setEnabled } };
@@ -1366,15 +1366,11 @@ test('the screen sound picker precedes the screen share when sound can be captur
   screenAudio.supported.mockReturnValue(true);
 
   await session.toggleScreenShare();
-  expect(session.choosingScreenAudio).toBe(true);
-  expect(setEnabled).not.toHaveBeenCalled();
-
-  await session.shareScreenWith({ kind: 'none' });
-  expect(setEnabled).toHaveBeenLastCalledWith(true, { kind: 'none' });
+  expect(setEnabled).toHaveBeenCalledExactlyOnceWith(true, undefined);
   screenAudio.supported.mockReturnValue(false);
 });
 
-test('toggling a running screen share stops it without reopening a picker', async () => {
+test('toggling a running screen share stops it', async () => {
   const { client, transport, emitTransportState } = harness();
   const setEnabled = vi.fn(() => Promise.resolve());
   transport.capabilities = { screenShare: { setEnabled } };
@@ -1389,21 +1385,6 @@ test('toggling a running screen share stops it without reopening a picker', asyn
   await session.toggleScreenShare();
 
   expect(setEnabled).toHaveBeenCalledExactlyOnceWith(false);
-  expect(session.choosingScreenAudio).toBe(false);
-});
-
-test('leaving closes the screen sound picker', async () => {
-  const { client, transport } = harness();
-  transport.capabilities = { screenShare: { setEnabled: vi.fn(() => Promise.resolve()) } };
-  const session = new CallSession(client, { createTransport: () => transport });
-  await session.join('!room:example.org', { microphone: true, camera: false });
-  screenAudio.supported.mockReturnValue(true);
-  await session.toggleScreenShare();
-  screenAudio.supported.mockReturnValue(false);
-
-  await session.leave();
-
-  expect(session.choosingScreenAudio).toBe(false);
 });
 
 test('a camera failure that lands after leaving is not reported', async () => {

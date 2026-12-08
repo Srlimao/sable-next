@@ -48,7 +48,7 @@
   let failed = $state(false);
   let backend = $state<ScreenAudioListing['status']>('available');
   let labels = $state.raw<Record<string, string>>({});
-  let workaround = $state(last.kind !== 'none' && last.workaround === true);
+  let workaround = $state((last.kind === 'system' || last.kind === 'apps') && last.workaround === true);
 
   let picked = $derived(kind === 'system' ? excluded : included);
   let apps = $derived([...new Set([...playing, ...picked])].sort((a, b) => a.localeCompare(b)));

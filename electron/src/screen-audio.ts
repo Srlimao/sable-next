@@ -9,7 +9,8 @@ export const SCREEN_AUDIO_LABEL = 'vencord-screen-share';
 
 type Selection =
   | { kind: 'system'; exclude: string[]; workaround: boolean }
-  | { kind: 'apps'; include: string[]; workaround: boolean };
+  | { kind: 'apps'; include: string[]; workaround: boolean }
+  | { kind: 'window'; sourceId: string; name?: string };
 
 type Node = Partial<Record<string, string>>;
 
@@ -95,6 +96,12 @@ function parse(value: unknown): Selection | null {
     return { kind: 'system', exclude: names(selection.exclude), workaround };
   if (selection.kind === 'apps')
     return { kind: 'apps', include: names(selection.include), workaround };
+  if (selection.kind === 'window' && typeof selection.sourceId === 'string' && selection.sourceId)
+    return {
+      kind: 'window',
+      sourceId: selection.sourceId,
+      ...(typeof selection.name === 'string' && selection.name ? { name: selection.name } : {}),
+    };
   return null;
 }
 
@@ -133,13 +140,32 @@ export function unmute(): void {
 
 export async function startStream(value: unknown, frames: (data: Buffer) => void): Promise<void> {
   const selection = parse(value);
-  if (process.platform === 'win32' && selection?.kind === 'system') {
+  if (
+    process.platform === 'win32' &&
+    (selection?.kind === 'system' || selection?.kind === 'window')
+  ) {
     stop();
-    windowsScreenAudio.start(value, frames);
+    windowsScreenAudio.start(selection, frames);
     return;
   }
-  if (!audiofox.available || selection?.kind !== 'apps')
-    throw new Error('Application audio sharing is unavailable');
+  if (!audiofox.available) throw new Error('Application audio sharing is unavailable');
+  if (selection?.kind === 'window') {
+    const { apps } = await listApps();
+    const target = selection.name?.trim().toLowerCase() ?? '';
+    const match = target
+      ? (apps.find((candidate) => candidate.label.toLowerCase() === target) ??
+        apps.find(
+          (candidate) =>
+            target.includes(candidate.label.toLowerCase()) ||
+            candidate.label.toLowerCase().includes(target)
+        ))
+      : undefined;
+    if (!match) throw new Error('No matching audio source found for this window');
+    stop();
+    await audiofox.start([match.id], frames);
+    return;
+  }
+  if (selection?.kind !== 'apps') throw new Error('Application audio sharing is unavailable');
   stop();
   await audiofox.start(selection.include, frames);
 }

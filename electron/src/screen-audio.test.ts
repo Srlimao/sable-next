@@ -10,7 +10,7 @@ const windows = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn() }));
 vi.mock('./windows-screen-audio', () => windows);
 const fox = vi.hoisted(() => ({
   available: true,
-  listApps: vi.fn(() => ({ apps: [], status: 'available' })),
+  listApps: vi.fn(() => ({ apps: [] as { id: string; label: string }[], status: 'available' })),
   start: vi.fn(),
   stop: vi.fn(),
   sourceName: (id: string) =>
@@ -39,14 +39,35 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-test('keeps Windows system audio on its existing backend', async () => {
+test('keeps Windows system and window audio on its native backend', async () => {
   vi.stubGlobal('process', { ...process, platform: 'win32' });
   const audio = await import('./screen-audio');
   const frames = vi.fn();
-  const selection = { kind: 'system', exclude: [] };
-  await audio.startStream(selection, frames);
-  expect(windows.start).toHaveBeenCalledWith(selection, frames);
+  const systemSelection = { kind: 'system', exclude: [] };
+  await audio.startStream(systemSelection, frames);
+  expect(windows.start).toHaveBeenCalledWith({ ...systemSelection, workaround: false }, frames);
   expect(windows.stop).toHaveBeenCalledOnce();
+
+  const windowSelection = { kind: 'window', sourceId: 'window:123:0', name: 'Game' };
+  await audio.startStream(windowSelection, frames);
+  expect(windows.start).toHaveBeenLastCalledWith(windowSelection, frames);
+  expect(windows.stop).toHaveBeenCalledTimes(2);
+});
+
+test('matches window audio on Linux/macOS by name without falling back to system audio', async () => {
+  fox.listApps.mockReturnValueOnce({
+    status: 'available',
+    apps: [{ id: 'audiofox:Game', label: 'Game' }],
+  });
+  const audio = await import('./screen-audio');
+  const frames = vi.fn();
+  await audio.startStream({ kind: 'window', sourceId: 'window:1:0', name: 'Game - DX12' }, frames);
+  expect(fox.start).toHaveBeenCalledWith(['audiofox:Game'], frames);
+
+  fox.listApps.mockReturnValueOnce({ status: 'available', apps: [] });
+  await expect(
+    audio.startStream({ kind: 'window', sourceId: 'window:2:0', name: 'SilentApp' }, frames)
+  ).rejects.toThrow('No matching audio source found for this window');
 });
 
 test('reports Audiofox enumeration and runtime failures', async () => {

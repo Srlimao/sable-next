@@ -38,6 +38,20 @@ export interface ScreenShareCandidate {
   id: string;
   name: string;
   thumbnail: string;
+  appIcon?: string;
+  appName?: string;
+  isSelf?: boolean;
+}
+
+export interface ScreenShareCandidateUpdate {
+  id: string;
+  thumbnail?: string;
+  appIcon?: string;
+}
+
+export interface ScreenSharePickResult {
+  id: string;
+  shareAudio: boolean;
 }
 
 export interface ElectronBridge {
@@ -109,7 +123,12 @@ export interface ElectronBridge {
   latestVersion(): Promise<string | null>;
   downloadUpdate(onProgress: (percent: number) => void): Promise<void>;
   installUpdate(): Promise<void>;
-  onScreenSharePick(pick: (sources: ScreenShareCandidate[]) => Promise<string | null>): () => void;
+  onScreenSharePick(
+    pick: (sources: ScreenShareCandidate[]) => Promise<ScreenSharePickResult | null>
+  ): () => void;
+  onScreenShareThumbnails?(
+    callback: (updates: ScreenShareCandidateUpdate[]) => void
+  ): () => void;
 }
 
 export function electronBridge(): ElectronBridge | undefined {

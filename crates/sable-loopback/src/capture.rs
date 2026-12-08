@@ -24,6 +24,7 @@ pub type Sink = Box<dyn FnMut(&[u8]) -> bool + Send>;
 pub enum Selection {
     System { exclude: Vec<String> },
     Apps { include: Vec<String> },
+    Pid(u32),
 }
 
 enum Mode {
@@ -144,14 +145,19 @@ pub fn list_apps(webview: u32) -> Result<Vec<String>, String> {
     })
 }
 
-fn resolve(selection: &Selection, webview: u32) -> Result<Mode, String> {
+fn resolve_with(
+    selection: &Selection,
+    webview: u32,
+    own: u32,
+    load_processes: impl FnOnce() -> Result<HashMap<u32, Process>, String>,
+) -> Result<Mode, String> {
     match selection {
         Selection::System { .. } => Ok(Mode::Exclude(webview)),
         Selection::Apps { include } => {
             let [name] = include.as_slice() else {
                 return Err("Windows can share the sound of one application at a time".to_owned());
             };
-            let table = processes()?;
+            let table = load_processes()?;
             table
                 .iter()
                 .filter(|(_, process)| app_name(&process.name).eq_ignore_ascii_case(name))
@@ -160,7 +166,26 @@ fn resolve(selection: &Selection, webview: u32) -> Result<Mode, String> {
                 .map(Mode::IncludeApp)
                 .ok_or_else(|| format!("{name} is not running"))
         }
+        Selection::Pid(pid) => {
+            if *pid == 0 {
+                return Err("invalid window process".to_owned());
+            }
+            let table = load_processes()?;
+            let is_own = *pid == own
+                || *pid == webview
+                || descends_from(*pid, own, &table)
+                || descends_from(*pid, webview, &table)
+                || descends_from(own, *pid, &table);
+            if is_own {
+                return Err("Cannot capture audio from Sable itself".to_owned());
+            }
+            Ok(Mode::IncludeApp(tree_root(*pid, &table)))
+        }
     }
+}
+
+fn resolve(selection: &Selection, webview: u32) -> Result<Mode, String> {
+    resolve_with(selection, webview, std::process::id(), processes)
 }
 
 fn run(
@@ -257,5 +282,87 @@ impl Capture {
     pub fn stop(self) {
         self.stopped.store(true, Ordering::Release);
         let _ = self.thread.join();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use crate::process::Process;
+
+    use super::{Mode, Selection, resolve_with};
+
+    fn sample_processes() -> HashMap<u32, Process> {
+        [
+            (
+                10,
+                Process {
+                    parent: None,
+                    name: "steam.exe".to_owned(),
+                },
+            ),
+            (
+                20,
+                Process {
+                    parent: Some(10),
+                    name: "game.exe".to_owned(),
+                },
+            ),
+            (
+                30,
+                Process {
+                    parent: Some(10),
+                    name: "browser.exe".to_owned(),
+                },
+            ),
+            (
+                31,
+                Process {
+                    parent: Some(30),
+                    name: "browser.exe".to_owned(),
+                },
+            ),
+            (
+                40,
+                Process {
+                    parent: None,
+                    name: "sable.exe".to_owned(),
+                },
+            ),
+            (
+                41,
+                Process {
+                    parent: Some(40),
+                    name: "sable-helper.exe".to_owned(),
+                },
+            ),
+            (
+                42,
+                Process {
+                    parent: Some(40),
+                    name: "audio-service.exe".to_owned(),
+                },
+            ),
+        ]
+        .into_iter()
+        .collect()
+    }
+
+    #[test]
+    fn resolve_pid_climbs_same_name_tree_and_stops_at_launcher() {
+        let game = resolve_with(&Selection::Pid(20), 42, 40, || Ok(sample_processes())).unwrap();
+        assert!(matches!(game, Mode::IncludeApp(20)));
+
+        let helper = resolve_with(&Selection::Pid(31), 42, 40, || Ok(sample_processes())).unwrap();
+        assert!(matches!(helper, Mode::IncludeApp(30)));
+    }
+
+    #[test]
+    fn resolve_pid_rejects_zero_and_own_processes() {
+        assert!(resolve_with(&Selection::Pid(0), 42, 40, || Ok(sample_processes())).is_err());
+        assert!(resolve_with(&Selection::Pid(40), 42, 40, || Ok(sample_processes())).is_err());
+        assert!(resolve_with(&Selection::Pid(41), 42, 40, || Ok(sample_processes())).is_err());
+        assert!(resolve_with(&Selection::Pid(42), 42, 40, || Ok(sample_processes())).is_err());
     }
 }

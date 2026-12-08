@@ -5,9 +5,15 @@
 )]
 
 #[cfg(windows)]
+mod gdi_guards;
+#[cfg(windows)]
 mod screen_audio;
 #[cfg(windows)]
 mod voice_overlay;
+#[cfg(windows)]
+mod window_info;
+#[cfg(windows)]
+mod window_thumbnail;
 
 mod call_shortcuts;
 mod play_together;

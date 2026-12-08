@@ -18,6 +18,7 @@ import {
 
 import {
   captureScreenAudio,
+  consumePendingScreenAudioChoice,
   screenAudioSupported,
   stopScreenAudio,
   unmuteScreenAudio,
@@ -812,17 +813,29 @@ export function createLivekitTransport(options: LivekitTransportOptions): Liveki
       screenShare: {
         setEnabled: async (enabled, audio) => {
           if (disposed || options.publishMedia === false) return;
+          if (enabled) consumePendingScreenAudioChoice();
+          let pickedAudio: ScreenAudioChoice | undefined;
           await step('call.screen_share.set', async () => {
             if (!enabled) return room.localParticipant.setScreenShareEnabled(false);
             const browserAudio = !screenAudioSupported();
-            return room.localParticipant.setScreenShareEnabled(
-              true,
-              { ...(browserAudio ? DISPLAY_AUDIO_CAPTURE : {}), ...screenCapture() },
-              { ...(browserAudio ? SCREEN_AUDIO_PUBLISH : {}), ...(await screenPublish()) }
-            );
+            try {
+              const result = await room.localParticipant.setScreenShareEnabled(
+                true,
+                { ...(browserAudio ? DISPLAY_AUDIO_CAPTURE : {}), ...screenCapture() },
+                { ...(browserAudio ? SCREEN_AUDIO_PUBLISH : {}), ...(await screenPublish()) }
+              );
+              pickedAudio = consumePendingScreenAudioChoice();
+              return result;
+            } catch (error) {
+              consumePendingScreenAudioChoice();
+              throw error;
+            }
           });
+          const effectiveAudio = audio ?? pickedAudio;
           const audioShared =
-            enabled && room.localParticipant.isScreenShareEnabled ? await shareAudio(audio) : true;
+            enabled && room.localParticipant.isScreenShareEnabled
+              ? await shareAudio(effectiveAudio)
+              : true;
           if (!enabled) await stopSharingAudio();
           syncLocal();
           if (

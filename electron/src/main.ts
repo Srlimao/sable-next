@@ -1,7 +1,6 @@
 import {
   app,
   BrowserWindow,
-  desktopCapturer,
   dialog,
   ipcMain,
   Menu,
@@ -14,7 +13,6 @@ import {
   systemPreferences,
   utilityProcess,
   webContents,
-  type DesktopCapturerSource,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   type OpenDialogOptions,
@@ -68,6 +66,7 @@ import { readThemeFile } from './theme-files';
 import * as screenAudio from './screen-audio';
 import { PlayTogetherManager } from './play-together';
 import { available as screenAudioAvailable } from './audiofox';
+import { ScreenPickerManager } from './screen-picker';
 import { screenShareStreams } from './screen-share';
 import { initSentry, setTelemetryConsent } from './sentry';
 import { readSettings, sanitize } from './settings';
@@ -893,7 +892,7 @@ function createWindow(): BrowserWindow {
   registerContextMenu(window);
   window.webContents.on('did-navigate', () => {
     pageListening = false;
-    cancelPicks();
+    screenPicker.cancelAll();
     screenAudio.stop();
     playTogether.unplugAll();
     callShortcuts.stop();
@@ -926,13 +925,11 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
-let nextPickRequest = 1;
-const pendingPicks = new Map<number, (id: string | null) => void>();
+const screenPicker = new ScreenPickerManager();
 
-ipcMain.on('sable-screen-picked', (event, request: unknown, id: unknown) => {
-  if (!isAppFrame(event.senderFrame) || typeof request !== 'number') return;
-  pendingPicks.get(request)?.(typeof id === 'string' ? id : null);
-  pendingPicks.delete(request);
+ipcMain.on('sable-screen-picked', (event, request: unknown, reply: unknown) => {
+  if (!isAppFrame(event.senderFrame)) return;
+  screenPicker.handlePicked(request, reply);
 });
 
 ipcMain.handle('sable-screen-audio-apps', (event) =>
@@ -1051,66 +1048,19 @@ ipcMain.handle('sable-open-app-link', async (event, url: unknown) => {
   await openAppLink(url);
 });
 
-function cancelPicks(): void {
-  for (const resolve of pendingPicks.values()) resolve(null);
-  pendingPicks.clear();
-}
-
-function pickScreenSource(sources: DesktopCapturerSource[]): Promise<string | null> {
-  if (!mainWindow || sources.length === 0) return Promise.resolve(null);
-  const request = nextPickRequest++;
-  const candidates = sources.map(({ id, name, thumbnail }) => ({
-    id,
-    name,
-    thumbnail: thumbnail.toDataURL(),
-  }));
-  mainWindow.webContents.send('sable-pick-screen', request, candidates);
-  return new Promise((resolve) => {
-    pendingPicks.set(request, resolve);
-  });
-}
-
-async function chooseShareSource(): Promise<DesktopCapturerSource | undefined> {
-  // Enumeration requests macOS consent; a status check alone does not.
-  const thumbnailSize = isWayland ? { width: 0, height: 0 } : { width: 320, height: 180 };
-  const sources = await desktopCapturer
-    .getSources({ types: ['screen', 'window'], thumbnailSize })
-    .catch((error: unknown) => {
-      console.error('[sable screen share] could not list sources', error);
-      return [];
-    });
-  if (process.platform === 'darwin') {
-    const access = systemPreferences.getMediaAccessStatus('screen');
-    if (access === 'denied' || access === 'restricted') {
-      const { response } = await dialog.showMessageBox({
-        type: 'warning',
-        message: 'Screen recording access is required to share your screen.',
-        detail: `Allow ${APP_NAME} in System Settings → Privacy & Security → Screen Recording, then restart ${APP_NAME}.`,
-        buttons: ['Open System Settings', 'Cancel'],
-        defaultId: 0,
-        cancelId: 1,
-      });
-      if (response === 0) {
-        await shell.openExternal(
-          'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
-        );
-      }
-      return undefined;
-    }
-  }
-  const id = isWayland ? sources[0]?.id : await pickScreenSource(sources);
-  return sources.find((candidate) => candidate.id === id);
-}
-
 function registerScreenShare(): void {
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     if (!isAppFrame(request.frame)) {
       callback(null);
       return;
     }
-    void chooseShareSource().then(
-      (source) => {
-        callback(source ? screenShareStreams(source, request.audioRequested) : null);
+    void screenPicker.chooseShareSource(mainWindow, isWayland).then(
+      (chosen) => {
+        callback(
+          chosen
+            ? screenShareStreams(chosen.source, request.audioRequested && chosen.shareAudio)
+            : null
+        );
       },
       (error: unknown) => {
         console.error('[sable screen share] could not select a source', error);

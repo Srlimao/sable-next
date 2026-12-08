@@ -84,6 +84,10 @@
   import { setUnreadBadge } from '#lib/platform/badge.js';
   import { keepStorage } from '#lib/platform/persistent-storage.js';
   import { electronBridge, type ScreenShareCandidate } from '#lib/platform/electron.js';
+  import {
+    rememberScreenAudioEnabled,
+    setPendingScreenAudioChoice,
+  } from '#lib/platform/screen-audio.js';
   import { type FaviconState, faviconState, setFavicon } from '#lib/ui/favicon.js';
   import { faviconUrl } from '#lib/deployment/brand.js';
   import idleFavicon from '#lib/assets/favicon.png';
@@ -296,7 +300,7 @@
   });
   let screenSharePick = $state.raw<{
     sources: ScreenShareCandidate[];
-    settle: (id: string | null) => void;
+    settle: (reply: { id: string; shareAudio: boolean } | null) => void;
   } | null>(null);
   $effect(() =>
     electronBridge()?.onScreenSharePick(
@@ -304,13 +308,27 @@
         new Promise((resolve) => {
           screenSharePick = {
             sources,
-            settle: (id) => {
+            settle: (reply) => {
               screenSharePick = null;
-              resolve(id);
+              resolve(reply);
             },
           };
         })
     )
+  );
+  $effect(() =>
+    electronBridge()?.onScreenShareThumbnails?.((updates) => {
+      const current = screenSharePick;
+      if (!current || updates.length === 0) return;
+      const byId = new Map(updates.map((update) => [update.id, update]));
+      screenSharePick = {
+        ...current,
+        sources: current.sources.map((source) => {
+          const update = byId.get(source.id);
+          return update ? { ...source, ...update } : source;
+        }),
+      };
+    })
   );
   const systemCalls = new SystemCalls(callSession);
   systemCalls.track();
@@ -1431,21 +1449,14 @@
       {#await import('#lib/features/call/ScreenSharePickerDialog.svelte') then { default: ScreenSharePickerDialog }}
         <ScreenSharePickerDialog
           sources={pick.sources}
-          onShare={(id) => {
-            pick.settle(id);
+          onShare={({ id, audio }) => {
+            rememberScreenAudioEnabled(audio.kind !== 'none');
+            setPendingScreenAudioChoice(audio);
+            pick.settle({ id, shareAudio: audio.kind !== 'none' });
           }}
           onCancel={() => {
+            setPendingScreenAudioChoice(undefined);
             pick.settle(null);
-          }}
-        />
-      {/await}
-    {/if}
-    {#if callSession.choosingScreenAudio}
-      {#await import('#lib/features/call/ScreenShareAudioDialog.svelte') then { default: ScreenShareAudioDialog }}
-        <ScreenShareAudioDialog
-          onShare={(choice) => void callSession.shareScreenWith(choice)}
-          onCancel={() => {
-            callSession.choosingScreenAudio = false;
           }}
         />
       {/await}

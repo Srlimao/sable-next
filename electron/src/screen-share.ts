@@ -2,6 +2,11 @@ import type { DesktopCapturerSource, Streams } from 'electron';
 import { release } from 'node:os';
 import { supported as audiofoxSupported } from './audiofox';
 
+export function windowHwndFromSourceId(sourceId: string): string | null {
+  const match = /^window:(\d+):/.exec(sourceId);
+  return match ? match[1] : null;
+}
+
 export function screenShareStreams(
   source: Pick<DesktopCapturerSource, 'id' | 'name'>,
   audioRequested: boolean,

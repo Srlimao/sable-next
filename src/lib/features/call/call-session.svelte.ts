@@ -1,4 +1,3 @@
-import { rememberScreenAudioChoice, screenAudioSupported } from '#lib/platform/screen-audio.js';
 import type { ScreenAudioChoice } from '#lib/platform/screen-audio-stream.js';
 import { createContext } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -143,7 +142,6 @@ export class CallSession {
   deviceErrorName: string | null = null;
   listenOnly = $state(false);
   #deviceErrorTimer: ReturnType<typeof setTimeout> | undefined;
-  choosingScreenAudio = $state(false);
 
   toggleWatchScreenShare(trackId: string): void {
     this.watchedScreenShareIds = this.watchedScreenShareIds.includes(trackId)
@@ -870,14 +868,7 @@ export class CallSession {
       this.#cue('screenshare_stop');
       return;
     }
-    if (screenAudioSupported()) this.choosingScreenAudio = true;
-    else await this.#shareScreen(undefined);
-  }
-
-  async shareScreenWith(audio: ScreenAudioChoice): Promise<void> {
-    this.choosingScreenAudio = false;
-    rememberScreenAudioChoice(audio);
-    await this.#shareScreen(audio);
+    await this.#shareScreen(undefined);
   }
 
   async #shareScreen(audio: ScreenAudioChoice | undefined) {
@@ -1102,7 +1093,6 @@ export class CallSession {
     this.#livekit = undefined;
     this.#grant = undefined;
     this.listenOnly = false;
-    this.choosingScreenAudio = false;
     this.#session = undefined;
     this.#screenSharing = false;
     this.#buffer = [];
