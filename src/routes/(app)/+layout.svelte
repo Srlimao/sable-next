@@ -176,6 +176,8 @@
   import { registerDesktopCallShortcuts } from '#lib/features/call/desktop-shortcuts.svelte.js';
   import { registerDesktopTrayStatus } from '#lib/features/call/desktop-tray.svelte.js';
   import { registerDesktopVoiceOverlay } from '#lib/features/call/desktop-overlay.svelte.js';
+  import { formatActivityStatusMessage } from '#lib/rooms/rich-activity.js';
+  import { registerDesktopRichStatus, richStatus } from '#lib/features/rich-status/rich-status.svelte.js';
   import { paletteState, shortcutsHelpState } from '#lib/ui/shortcuts/palette-state.svelte.js';
   import FindOrJoinDialog from '#lib/features/room/discovery/FindOrJoinDialog.svelte';
   import { unreadRoomAtOffset, unreadRoomsByPriority } from '#lib/ui/shortcuts/room-jump.js';
@@ -279,6 +281,7 @@
   onDestroy(() => stopCallMoves());
   onMount(() => registerDesktopCallShortcuts(callSession));
   onMount(() => registerDesktopVoiceOverlay(callSession, core));
+  onMount(() => registerDesktopRichStatus(core));
   onMount(() => registerDesktopTrayStatus(callSession));
   $effect(() => {
     if (!callSession.active) return;
@@ -754,8 +757,11 @@
     const message = revised ? '' : preferences.presenceStatusMessage.trim();
     const picked = revised ? 'online' : preferences.presence;
     const presence = preferences.sendPresence ? picked : 'offline';
-    const away = presence === 'online' && (!active || idle);
-    const status = preferences.sendPresence && message ? message : null;
+    const activeGame =
+      preferences.sendPresence && presence !== 'offline' ? richStatus.active : null;
+    const activityStatus = activeGame ? formatActivityStatusMessage(activeGame) : null;
+    const away = presence === 'online' && (!active || idle) && activityStatus === null;
+    const status = activityStatus || (preferences.sendPresence && message ? message : null);
     const timer = setTimeout(() => {
       void core.rpc.account
         .setPresence({ presence: away ? 'unavailable' : presence, status_message: status })

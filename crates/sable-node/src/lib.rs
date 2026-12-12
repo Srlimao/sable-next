@@ -7,6 +7,8 @@
 #[cfg(windows)]
 mod gdi_guards;
 #[cfg(windows)]
+mod rich_status;
+#[cfg(windows)]
 mod screen_audio;
 #[cfg(windows)]
 mod voice_overlay;

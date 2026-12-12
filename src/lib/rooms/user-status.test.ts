@@ -31,3 +31,15 @@ test('trims the text it keeps', () => {
     emoji: null,
   });
 });
+
+test('does not repeat rich activity presence strings as plain status text', () => {
+  expect(
+    resolveUserStatus({ status: null }, { statusMessage: 'Playing Path of Exile 2' })
+  ).toBeNull();
+  expect(
+    resolveUserStatus(
+      { status: { text: 'LFG maps', emoji: '⚔️' } },
+      { statusMessage: 'Playing Path of Exile 2' }
+    )
+  ).toEqual({ text: 'LFG maps', emoji: '⚔️' });
+});

@@ -16,6 +16,11 @@ import type {
   VoiceOverlayRunningApp,
   VoiceOverlayState,
 } from './voice-overlay-types';
+import type {
+  RichActivity,
+  RichStatusConfig,
+  RichStatusRunningApp,
+} from './rich-status-types';
 import type { YoutubeShortsSequenceResult } from './youtube-shorts-types';
 import type {
   PlayTogetherDriverStatus,
@@ -59,6 +64,7 @@ export interface ElectronBridge {
   screenAudioAvailable: boolean;
   autostartAvailable: boolean;
   voiceOverlayAvailable?: boolean;
+  richStatusAvailable?: boolean;
   playTogetherHostCapable?: boolean;
   getPlayTogetherStatus?(): Promise<PlayTogetherDriverStatus>;
   installPlayTogetherDriver?(): Promise<PlayTogetherDriverStatus>;
@@ -71,6 +77,10 @@ export interface ElectronBridge {
   sendPlayTogetherReport?(slot: number, report: Uint8Array): void;
   onPlayTogetherRumble?(callback: (event: PlayTogetherRumbleEvent) => void): () => void;
   listVoiceOverlayApps?(): Promise<VoiceOverlayRunningApp[]>;
+  updateRichStatusConfig?(config: RichStatusConfig): void;
+  getRichStatus?(): Promise<RichActivity | null>;
+  listRichStatusApps?(): Promise<RichStatusRunningApp[]>;
+  onRichStatusChanged?(callback: (activity: RichActivity | null) => void): () => void;
   updateVoiceOverlayConfig?(config: VoiceOverlayConfig, shortcutLabel: string): void;
   updateVoiceOverlayState?(state: VoiceOverlayState): void;
   toggleVoiceOverlayLock?(): void;

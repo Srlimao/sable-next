@@ -10,6 +10,9 @@
 
 <script lang="ts">
   import type { RoomListItemView, StatusView } from '#src/generated/protocol';
+  import type { RichActivity } from '#lib/platform/rich-status-types.js';
+  import { activityVerbKey } from '#lib/rooms/rich-activity.js';
+  import RichActivityIcon from '#lib/features/rich-status/RichActivityIcon.svelte';
   import PreviewSegments from '#lib/features/room/messages/PreviewSegments.svelte';
   import { previewSegments } from '#lib/features/room/messages/reply-preview.js';
   import { mediaPreviewSettings } from '#lib/settings/media-previews.svelte.js';
@@ -23,9 +26,10 @@
     room?: RoomListItemView;
     preview?: RoomPreview | null;
     peerStatus?: StatusView | null;
+    peerActivity?: RichActivity | null;
   }
 
-  let { name, room, preview = null, peerStatus = null }: Props = $props();
+  let { name, room, preview = null, peerStatus = null, peerActivity = null }: Props = $props();
 
   let emotesShown = $derived(mediaPreviewSettings.shownIn(room));
 </script>
@@ -46,6 +50,23 @@
     </span>
   {:else if room?.is_direct && room.topic && preferences.showDmTopics}
     <span class="room-topic"><bdi>{room.topic}</bdi></span>
+  {:else if peerActivity}
+    {@const activityLabel = i18n.t(activityVerbKey(peerActivity.kind), {
+      name: peerActivity.name,
+    })}
+    <Tooltip label={activityLabel}>
+      {#snippet trigger({ props })}
+        <span {...props} class="room-topic room-activity">
+          <RichActivityIcon
+            kind={peerActivity.kind}
+            size={12}
+            weight="fill"
+            class="room-activity-icon"
+          />
+          <span class="room-activity-text">{activityLabel}</span>
+        </span>
+      {/snippet}
+    </Tooltip>
   {:else if peerStatus}
     {@const peerStatusLabel = [peerStatus.emoji, peerStatus.text].filter(Boolean).join(' ')}
     <Tooltip label={peerStatusLabel}>
@@ -84,6 +105,24 @@
 
   .room-status-emoji {
     margin-inline-end: var(--space-050);
+  }
+
+  .room-activity {
+    align-items: center;
+    display: inline-flex;
+    gap: var(--space-050);
+  }
+
+  .room-activity-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :global(.room-activity-icon) {
+    color: var(--primary-main);
+    flex: none;
   }
 
   .room-topic {

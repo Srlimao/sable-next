@@ -32,6 +32,8 @@
   import Spinner from '#lib/ui/primitives/Spinner.svelte';
   import { usePresenceStore } from '#lib/rooms/presence.svelte.js';
   import { resolveUserStatus } from '#lib/rooms/user-status.js';
+  import { richStatus } from '#lib/features/rich-status/rich-status.svelte.js';
+  import RichActivityCard from '#lib/features/rich-status/RichActivityCard.svelte';
   import {
     LEGACY_STATUS_FIELDS,
     MAX_STATUS_TEXT_BYTES,
@@ -214,6 +216,12 @@
   </button>
 {/snippet}
 
+{#snippet ownActivityPanel()}
+  {#if richStatus.active}
+    <RichActivityCard activity={richStatus.active} />
+  {/if}
+{/snippet}
+
 <main class="account-manager" aria-label={i18n.t('nav.profile')} {@attach scrollHint}>
   <div class="account-profile">
     <ProfileCard
@@ -230,6 +238,7 @@
       nameColorLight={profile?.name_color_light}
       nameColorDark={profile?.name_color_dark}
       crest={preferences.sendPresence ? statusBubble : undefined}
+      activity={richStatus.active ? ownActivityPanel : undefined}
     >
       {#snippet actions()}
         <div class="account-buttons">

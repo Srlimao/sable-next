@@ -41,6 +41,7 @@ import { AuthLoopback } from './auth-loopback';
 import { CallShortcuts, validBindings } from './call-shortcuts';
 import { VoiceOverlayManager } from './voice-overlay';
 import { sanitizeOverlayConfig, sanitizeOverlayState } from './voice-overlay-layout';
+import { RichStatusManager, sanitizeRichStatusConfig } from './rich-status';
 import { applyYoutubeEmbedReferer, YOUTUBE_EMBED_URLS } from './youtube-referer';
 import { fetchYoutubeShortsSequence } from './youtube-shorts';
 import type { VoiceOverlayAction } from '../../src/lib/platform/voice-overlay-types';
@@ -95,6 +96,13 @@ const voiceOverlay = new VoiceOverlayManager({
   onAction: (action) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('sable-voice-overlay-action', action);
+    }
+  },
+});
+const richStatus = new RichStatusManager({
+  onChange: (activity) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('sable-rich-status-changed', activity);
     }
   },
 });
@@ -647,6 +655,22 @@ ipcMain.handle('sable-voice-overlay-apps', (event) => {
   return voiceOverlay.listRunningApps();
 });
 
+ipcMain.on('sable-rich-status-config', (event, rawConfig: unknown) => {
+  if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) return;
+  const config = sanitizeRichStatusConfig(rawConfig);
+  if (config) richStatus.updateConfig(config);
+});
+
+ipcMain.handle('sable-rich-status-current', (event) => {
+  if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) return null;
+  return richStatus.getCurrent();
+});
+
+ipcMain.handle('sable-rich-status-apps', (event) => {
+  if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) return [];
+  return richStatus.listRunningApps();
+});
+
 ipcMain.handle('sable-play-together-status', (event) => {
   if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) {
     return 'unsupported';
@@ -791,6 +815,7 @@ function createWindow(): BrowserWindow {
         ...(screenAudioAvailable ? ['--sable-screen-audio'] : []),
         ...(autostartAvailable() ? ['--sable-autostart'] : []),
         ...(voiceOverlay.available ? ['--sable-voice-overlay'] : []),
+        ...(richStatus.available ? ['--sable-rich-status'] : []),
         ...(playTogether.available ? ['--sable-play-together-host'] : []),
       ],
     },
@@ -825,6 +850,7 @@ function createWindow(): BrowserWindow {
     screenAudio.stop();
     callShortcuts.stop();
     voiceOverlay.stop();
+    richStatus.stop();
     desktopTray.setCallState('idle', null);
     mainWindow = null;
     pageListening = false;
@@ -897,6 +923,7 @@ function createWindow(): BrowserWindow {
     playTogether.unplugAll();
     callShortcuts.stop();
     voiceOverlay.stop();
+    richStatus.stop();
     desktopTray.setCallState('idle', null);
   });
   window.webContents.on('render-process-gone', (_event, details) => {
@@ -904,6 +931,7 @@ function createWindow(): BrowserWindow {
     playTogether.unplugAll();
     callShortcuts.stop();
     voiceOverlay.stop();
+    richStatus.stop();
     desktopTray.setCallState('idle', null);
     if (details.reason === 'clean-exit' || quitting) return;
     const now = Date.now();
@@ -1110,6 +1138,7 @@ if (!app.requestSingleInstanceLock()) {
       quitting = true;
       callShortcuts.stop();
       voiceOverlay.stop();
+      richStatus.stop();
       playTogether.stop();
       screenAudio.stop();
       if (mainWindow && !mainWindow.isDestroyed()) rememberWindowState(mainWindow);

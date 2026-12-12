@@ -3,12 +3,14 @@ import { SvelteMap } from 'svelte/reactivity';
 
 import type { PresenceView } from '#src/generated/protocol';
 import type { CoreClient } from '#lib/core/client.svelte.js';
+import { parseActivityFromStatusMessage } from './rich-activity.js';
 
 export interface PresenceEntry {
   presence: PresenceView;
   statusMessage: string | null;
   lastActiveAgo: number | null;
   receivedAt: number;
+  activityStartedAt: number | null;
 }
 
 const FETCH_DELAY_MS = 50;
@@ -85,11 +87,31 @@ export class PresenceStore {
         }
       }
 
+      const prevAct = parseActivityFromStatusMessage(prev?.statusMessage);
+      const nextAct = parseActivityFromStatusMessage(event.status_message);
+      const sameActivity =
+        prevAct !== null &&
+        nextAct !== null &&
+        prevAct.kind === nextAct.kind &&
+        prevAct.name.toLowerCase() === nextAct.name.toLowerCase();
+      const now = Date.now();
+      const activityStartedAt =
+        nextAct === null
+          ? null
+          : sameActivity
+            ? (prev?.activityStartedAt ?? now)
+            : now;
+
+      if (nextAct !== null && !sameActivity) {
+        this.#core?.invalidateUserProfile(event.user_id);
+      }
+
       this.#entries.set(event.user_id, {
         presence: event.presence,
         statusMessage: event.status_message,
         lastActiveAgo: event.last_active_ago,
-        receivedAt: Date.now(),
+        receivedAt: now,
+        activityStartedAt,
       });
     });
   }

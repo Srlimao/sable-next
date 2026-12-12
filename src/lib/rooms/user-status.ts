@@ -1,4 +1,5 @@
 import type { ProfileView, StatusView } from '#src/generated/protocol';
+import { parseActivityFromStatusMessage } from './rich-activity.js';
 
 import type { PresenceEntry } from './presence.svelte.js';
 
@@ -13,7 +14,9 @@ export function resolveUserStatus(
   }
 
   const fromPresence = presence?.statusMessage?.trim();
-  if (fromPresence) return { text: fromPresence, emoji: null };
+  if (fromPresence && parseActivityFromStatusMessage(fromPresence) === null) {
+    return { text: fromPresence, emoji: null };
+  }
 
   return null;
 }

@@ -5,6 +5,7 @@
   import { useCoreClient } from '#lib/core/context.js';
   import { i18n, t } from '#lib/i18n.js';
   import {
+    ACTIVITY_PROFILE_FIELD,
     BANNER_FIELD,
     BIO_FIELD,
     LEGACY_BIO_FIELDS,
@@ -113,7 +114,9 @@
       hasAnimal: source.animal?.has_animal ?? '',
       animalNeed: source.animal?.animal_need ?? '',
       banner: source.banner_url?.startsWith('mxc://') ? source.banner_url : null,
-      extra: source.extra.map(({ key, value }) => ({ key, value })),
+      extra: source.extra
+        .filter(({ key }) => key !== ACTIVITY_PROFILE_FIELD)
+        .map(({ key, value }) => ({ key, value })),
       avatarRemoved: false,
     };
   }

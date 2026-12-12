@@ -3,6 +3,7 @@ import BugIcon from 'phosphor-svelte/lib/BugIcon';
 import EyeIcon from 'phosphor-svelte/lib/EyeIcon';
 import EyeSlashIcon from 'phosphor-svelte/lib/EyeSlashIcon';
 import FilmStripIcon from 'phosphor-svelte/lib/FilmStripIcon';
+import GameControllerIcon from 'phosphor-svelte/lib/GameControllerIcon';
 import ImageIcon from 'phosphor-svelte/lib/ImageIcon';
 import KeyboardIcon from 'phosphor-svelte/lib/KeyboardIcon';
 import PulseIcon from 'phosphor-svelte/lib/PulseIcon';
@@ -81,6 +82,25 @@ export const privacyCategory: SettingsCategory = {
       name: 'settings.sendPresence',
       terms: ['settings.terms.sendPresence'],
       description: 'settings.sendPresenceHint',
+      type: 'boolean',
+    },
+    {
+      key: 'richPresenceEnabled',
+      section: 'activity',
+      icon: GameControllerIcon,
+      name: 'settings.richPresenceEnabled',
+      description: 'settings.richPresenceEnabledHint',
+      terms: ['settings.terms.richPresence'],
+      type: 'boolean',
+      gatedBy: 'sendPresence',
+    },
+    {
+      key: 'richPresenceShowArtwork',
+      section: 'activity',
+      icon: ImageIcon,
+      name: 'settings.richPresenceShowArtwork',
+      description: 'settings.richPresenceShowArtworkHint',
+      terms: ['settings.terms.richPresence'],
       type: 'boolean',
     },
     {

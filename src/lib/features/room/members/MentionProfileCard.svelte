@@ -1,7 +1,10 @@
 <script lang="ts">
   import { serverNameOf } from '#lib/matrix-id.js';
   import { afterOverlayPops } from '#lib/platform/overlay-back.svelte.js';
-  import { SUPPORTER_BADGE_FIELD } from '#lib/profile/fields.js';
+  import { ACTIVITY_PROFILE_FIELD, SUPPORTER_BADGE_FIELD } from '#lib/profile/fields.js';
+  import { resolveUserActivity } from '#lib/rooms/rich-activity.js';
+  import { richStatus } from '#lib/features/rich-status/rich-status.svelte.js';
+  import RichActivityCard from '#lib/features/rich-status/RichActivityCard.svelte';
   import type {
     MemberView,
     ProfileView,
@@ -148,6 +151,15 @@
   let presence = $derived(presenceStore.get(userId));
   let presenceLabel = $derived(presence ? i18n.t(`presence.${presence.presence}`) : null);
   let userStatus = $derived(resolveUserStatus(currentProfile, presence));
+  let userActivity = $derived(
+    resolveUserActivity({
+      userId,
+      profile: currentProfile,
+      presence,
+      selfUserId: core.session?.user_id,
+      localActivity: richStatus.active,
+    })
+  );
   let lastSeenText = $derived.by(() => {
     if (!presence || presence.presence !== 'offline') return null;
     const ms = lastSeenMs(presence, Date.now());
@@ -209,7 +221,9 @@
     return i18n.t('timeline.animalNeed', { identity, need });
   });
   let extra = $derived(
-    (currentProfile?.extra ?? []).filter((field) => field.key !== SUPPORTER_BADGE_FIELD)
+    (currentProfile?.extra ?? []).filter(
+      (field) => field.key !== SUPPORTER_BADGE_FIELD && field.key !== ACTIVITY_PROFILE_FIELD
+    )
   );
   let showFailure = $derived(failed && !currentProfile && roomMember === null);
   let profileLoading = $derived(!currentProfile && !failed);
@@ -547,6 +561,12 @@
   <div class="profile-card-actions">{@render actionRow()}</div>
 {/snippet}
 
+{#snippet activityPanel()}
+  {#if userActivity}
+    <RichActivityCard activity={userActivity} />
+  {/if}
+{/snippet}
+
 {#snippet bioPanel()}
   {#if showFailure}
     <Alert variant="warning" role="status">{i18n.t('timeline.profileUnavailable')}</Alert>
@@ -614,6 +634,7 @@
         profileColors?.name_color_dark ??
         roleColorOnDark(roleTag?.color))}
     meta={profileLoading || hasMeta ? metaRow : undefined}
+    activity={userActivity ? activityPanel : undefined}
     below={profileBelow}
     pronouns={pronounRow}
     children={showFailure || currentProfile?.bio ? bioPanel : undefined}

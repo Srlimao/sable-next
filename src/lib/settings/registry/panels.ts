@@ -297,6 +297,16 @@ export const settingsPanels: Record<string, SettingsPanelDefinition[]> = {
   ],
   privacy: [
     {
+      id: 'rich-status',
+      section: 'activity',
+      supported: () => electronBridge()?.richStatusAvailable === true,
+      targets: targets([
+        ['rich-status-current', 'richStatus.currentTitle'],
+        ['rich-status-custom-apps', 'richStatus.customAppsTitle', 'richStatus.customAppsHint'],
+        ['rich-status-hidden-games', 'richStatus.hiddenGamesTitle', 'richStatus.hiddenGamesHint'],
+      ]),
+    },
+    {
       id: 'presence-sharing',
       section: 'online-status',
       supported: () => presenceSharing.supported,

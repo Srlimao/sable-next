@@ -36,6 +36,8 @@
   import { usePresenceStore } from '#lib/rooms/presence.svelte.js';
   import { hasUnread, NO_UNREAD } from '#lib/rooms/unread.js';
   import { resolveUserStatus } from '#lib/rooms/user-status.js';
+  import { resolveUserActivity } from '#lib/rooms/rich-activity.js';
+  import { richStatus } from '#lib/features/rich-status/rich-status.svelte.js';
   import { whenVisible } from '#lib/ui/when-visible.js';
   import Avatar from '#lib/ui/primitives/Avatar.svelte';
   import PresenceDot from '#lib/ui/primitives/PresenceDot.svelte';
@@ -868,7 +870,17 @@
       !marked}
     {@const peerId = room?.is_direct ? dmPeerId(room) : null}
     {@const peerPresence = peerId ? presenceStore.peek(peerId) : null}
-    {@const peerStatus = peerId ? resolveUserStatus(peerProfiles.get(peerId), peerPresence) : null}
+    {@const peerProfile = peerId ? peerProfiles.get(peerId) : null}
+    {@const peerStatus = peerId ? resolveUserStatus(peerProfile, peerPresence) : null}
+    {@const peerActivity = peerId
+      ? resolveUserActivity({
+          userId: peerId,
+          profile: peerProfile,
+          presence: peerPresence,
+          selfUserId: core.session?.user_id,
+          localActivity: richStatus.active,
+        })
+      : null}
     {@const preview = room ? messagePreview(room) : null}
     {@const closed = sectionClosed && !(room !== undefined && (active || hasUnread(counts)))}
     {@const sidebarThreads = !collapsed && !closed ? (threadSidebar?.rows(item.roomId) ?? []) : []}
@@ -994,7 +1006,7 @@
             </span>
           {/if}
           {#if !collapsed}
-            <RoomRowText {name} {room} {preview} {peerStatus} />
+            <RoomRowText {name} {room} {preview} {peerStatus} {peerActivity} />
           {/if}
           {#if room && live > 0 && (!collapsed || voicePlacement === 'inline')}
             <RoomVoiceLive

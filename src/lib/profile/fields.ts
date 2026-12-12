@@ -3,6 +3,7 @@ import { graphemes } from '#lib/graphemes.js';
 export const PRONOUNS_FIELD = 'io.fsky.nyx.pronouns';
 export const NAME_COLOR_FIELD = 'eu.she-a.color';
 export const STATUS_FIELD = 'org.matrix.msc4426.status';
+export const ACTIVITY_PROFILE_FIELD = 'moe.sable.app.activity';
 export const SUPPORTER_FIELD = 'moe.sable.app.supporter_awards';
 export const SUPPORTER_BADGE_FIELD = 'moe.sable.app.supporter_badge';
 export const BANNER_FIELD = 'chat.commet.profile_banner';

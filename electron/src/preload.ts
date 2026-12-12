@@ -17,6 +17,11 @@ import type {
   VoiceOverlayRunningApp,
   VoiceOverlayState,
 } from '../../src/lib/platform/voice-overlay-types';
+import type {
+  RichActivity,
+  RichStatusConfig,
+  RichStatusRunningApp,
+} from '../../src/lib/platform/rich-status-types';
 import type { YoutubeShortsSequenceResult } from '../../src/lib/platform/youtube-shorts-types';
 import type {
   PlayTogetherDriverStatus,
@@ -78,6 +83,7 @@ contextBridge.exposeInMainWorld('sableElectron', {
   screenAudioAvailable: process.argv.includes('--sable-screen-audio'),
   autostartAvailable: process.argv.includes('--sable-autostart'),
   voiceOverlayAvailable: process.argv.includes('--sable-voice-overlay'),
+  richStatusAvailable: process.argv.includes('--sable-rich-status'),
   playTogetherHostCapable: process.argv.includes('--sable-play-together-host'),
   getPlayTogetherStatus: () =>
     ipcRenderer.invoke('sable-play-together-status') as Promise<PlayTogetherDriverStatus>,
@@ -112,6 +118,22 @@ contextBridge.exposeInMainWorld('sableElectron', {
   },
   listVoiceOverlayApps: () =>
     ipcRenderer.invoke('sable-voice-overlay-apps') as Promise<VoiceOverlayRunningApp[]>,
+  updateRichStatusConfig: (config: RichStatusConfig) => {
+    ipcRenderer.send('sable-rich-status-config', config);
+  },
+  getRichStatus: () =>
+    ipcRenderer.invoke('sable-rich-status-current') as Promise<RichActivity | null>,
+  listRichStatusApps: () =>
+    ipcRenderer.invoke('sable-rich-status-apps') as Promise<RichStatusRunningApp[]>,
+  onRichStatusChanged: (callback: (activity: RichActivity | null) => void) => {
+    const listener = (_event: IpcRendererEvent, activity: RichActivity | null) => {
+      callback(activity);
+    };
+    ipcRenderer.on('sable-rich-status-changed', listener);
+    return () => {
+      ipcRenderer.removeListener('sable-rich-status-changed', listener);
+    };
+  },
   updateVoiceOverlayConfig: (config: VoiceOverlayConfig, shortcutLabel: string) => {
     ipcRenderer.send('sable-voice-overlay-config', config, shortcutLabel);
   },

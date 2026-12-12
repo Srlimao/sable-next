@@ -45,6 +45,7 @@ import DeveloperSearchMetrics from '#lib/features/settings/DeveloperSearchMetric
 import SearchSharingStatus from '#lib/features/settings/SearchSharingStatus.svelte';
 import DeveloperSentry from '#lib/features/settings/DeveloperSentry.svelte';
 import PresenceSharingSettings from '#lib/features/settings/PresenceSharingSettings.svelte';
+import RichStatusSettings from '#lib/features/rich-status/RichStatusSettings.svelte';
 import DeveloperServerFeatures from '#lib/features/settings/DeveloperServerFeatures.svelte';
 import DeveloperSyncDiagnostics from '#lib/features/settings/DeveloperSyncDiagnostics.svelte';
 import SoundVolumeSettings from '../call/SoundVolumeSettings.svelte';
@@ -80,6 +81,7 @@ export const panelComponents: Partial<Record<string, Component>> = {
   'call-compat': CallCompatibilityDebug,
   'sound-volumes': SoundVolumeSettings,
   'media-preview-privacy': MediaPreviewPrivacy,
+  'rich-status': RichStatusSettings,
   'presence-sharing': PresenceSharingSettings,
   personas: PersonaSettings,
   'link-device': LinkDeviceSetting,

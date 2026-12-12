@@ -24,6 +24,8 @@
   import { preferences } from '#lib/settings/preferences.svelte.js';
   import { ownPresence } from '#lib/rooms/presence-override.svelte.js';
   import { resolveUserStatus } from '#lib/rooms/user-status.js';
+  import { richStatus } from '#lib/features/rich-status/rich-status.svelte.js';
+  import RichActivityCard from '#lib/features/rich-status/RichActivityCard.svelte';
   import ProfileCard from '#lib/ui/primitives/ProfileCard.svelte';
   import Tooltip from '#lib/ui/primitives/Tooltip.svelte';
   import { toasts } from '#lib/ui/toasts.svelte.js';
@@ -158,6 +160,12 @@
   {/if}
 {/snippet}
 
+{#snippet ownActivityPanel()}
+  {#if richStatus.active}
+    <RichActivityCard activity={richStatus.active} compact />
+  {/if}
+{/snippet}
+
 {#if mode === 'mobile'}
   <a
     class="quick-tool mobile-tool account-tool selection-layer"
@@ -205,6 +213,7 @@
         statusEmoji={userStatus?.emoji}
         nameColorLight={activeProfile?.name_color_light}
         nameColorDark={activeProfile?.name_color_dark}
+        activity={richStatus.active ? ownActivityPanel : undefined}
       >
         {#snippet statusField()}
           <button

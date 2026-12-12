@@ -2074,6 +2074,7 @@
       "notificationSounds": "Ping, chime, sound, ringtone",
       "pageZoom": "Zoom, UI size, scale, magnify",
       "reducedMotion": "Animations, transitions, motion sickness",
+      "richPresence": "Rich status, rich presence, game activity, steam, playing",
       "saturation": "Colour intensity, color intensity, grayscale, greyscale, monochrome",
       "sendPresence": "Presence, away, offline, last seen, invisible",
       "sendReadReceipts": "Seen, read marker, receipts",
@@ -2753,6 +2754,10 @@
     "sendReadReceiptsHint": "Off stops sharing read progress. Unread counts still clear locally.",
     "sendPresence": "Online status",
     "sendPresenceHint": "Shares online status and last-active time.",
+    "richPresenceEnabled": "Display current game activity",
+    "richPresenceEnabledHint": "Automatically detects Steam and PC games and shares them as your status.",
+    "richPresenceShowArtwork": "Show game artwork on profiles",
+    "richPresenceShowArtworkHint": "Loads Steam capsule artwork on profile activity cards.",
     "blurMedia": "Blur media until hovered",
     "blurAvatars": "Blur profile pictures until hovered",
     "blurEmotes": "Blur emotes until hovered",
@@ -4825,5 +4830,41 @@
     "moveUp": "Move up",
     "moveDown": "Move down",
     "remove": "Remove from queue"
+  },
+  "richStatus": {
+    "verb": {
+      "playing": "Playing {{name}}",
+      "listening": "Listening to {{name}}",
+      "watching": "Watching {{name}}",
+      "streaming": "Streaming {{name}}",
+      "competing": "Competing in {{name}}"
+    },
+    "eyebrow": {
+      "playing": "Playing a game",
+      "playingSteam": "Playing on Steam",
+      "listening": "Listening",
+      "watching": "Watching",
+      "streaming": "Streaming",
+      "competing": "Competing"
+    },
+    "elapsed": "{{time}} elapsed",
+    "currentTitle": "Currently detected",
+    "noneDetected": "No game currently detected.",
+    "hideGame": "Hide this game",
+    "customAppsTitle": "Registered games & apps",
+    "customAppsHint": "Add games or apps that aren't detected automatically.",
+    "runningApps": "Running apps",
+    "noRunningApps": "No eligible running apps found.",
+    "refreshApps": "Refresh running apps",
+    "addExePlaceholder": "game.exe",
+    "addExeLabel": "Executable name",
+    "addNamePlaceholder": "Display name (optional)",
+    "addNameLabel": "Display name",
+    "noCustomApps": "No custom apps registered yet.",
+    "toggleApp": "Toggle {{name}}",
+    "removeApp": "Remove {{name}}",
+    "hiddenGamesTitle": "Hidden games",
+    "hiddenGamesHint": "Detected games in this list won't be shared as your status.",
+    "unhideGame": "Unhide {{name}}"
   }
 }

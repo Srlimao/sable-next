@@ -62,7 +62,7 @@ fn raw_window_pid(hwnd: HWND) -> Option<u32> {
     unsafe_code,
     reason = "Win32 OpenProcess and QueryFullProcessImageNameW require FFI"
 )]
-fn process_exe_path(pid: u32) -> Option<String> {
+pub(crate) fn process_exe_path(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;
     }

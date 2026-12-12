@@ -686,6 +686,10 @@ export class CoreClient {
     return this.userProfile(userId, true);
   }
 
+  invalidateUserProfile(userId: string): void {
+    this.invalidateProfile(userId);
+  }
+
   forgetProfileFailure(userId: string): void {
     this.profileFailures.delete(userId);
   }

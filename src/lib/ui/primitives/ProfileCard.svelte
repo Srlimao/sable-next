@@ -49,6 +49,7 @@
     class?: ClassValue;
     meta?: Snippet;
     actions?: Snippet;
+    activity?: Snippet;
     below?: Snippet;
     headerAction?: Snippet;
     crest?: Snippet;
@@ -84,6 +85,7 @@
     class: className = '',
     meta,
     actions,
+    activity,
     below,
     headerAction,
     crest,
@@ -258,6 +260,9 @@
         <div class="profile-card-actions">{@render actions()}</div>
       {/if}
     </div>
+    {#if activity}
+      <div class="profile-card-activity">{@render activity()}</div>
+    {/if}
     {#if children || footer}
       <div class={['profile-card-panel', { framed: children }]}>
         {#if children}
@@ -651,6 +656,14 @@
      misc-data line in a panel reads as an empty box. */
   .profile-card-panel {
     margin: 0 var(--space-300) var(--space-100);
+  }
+
+  .profile-card-activity {
+    margin: 0 var(--space-300) var(--space-200);
+  }
+
+  .profile-card.profile-card-inset-body .profile-card-activity {
+    margin: var(--space-200) 0 0;
   }
 
   .profile-card.profile-card-inset-body .profile-card-panel {

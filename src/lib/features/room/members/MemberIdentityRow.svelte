@@ -8,6 +8,13 @@
   import { UserProfile } from '#lib/profile/user-profile.svelte.js';
   import { usePresenceStore } from '#lib/rooms/presence.svelte.js';
   import { resolveUserStatus } from '#lib/rooms/user-status.js';
+  import {
+    activityVerbKey,
+    formatElapsedActivity,
+    resolveUserActivity,
+  } from '#lib/rooms/rich-activity.js';
+  import { richStatus } from '#lib/features/rich-status/rich-status.svelte.js';
+  import RichActivityIcon from '#lib/features/rich-status/RichActivityIcon.svelte';
   import Avatar from '#lib/ui/primitives/Avatar.svelte';
   import PresenceDot from '#lib/ui/primitives/PresenceDot.svelte';
   import Tooltip from '#lib/ui/primitives/Tooltip.svelte';
@@ -50,6 +57,17 @@
   let profileLabel = $derived(i18n.t('timeline.senderProfile', { name: displayName }));
   let presence = $derived(presenceStore.peek(userId));
   let userStatus = $derived(showStatus ? resolveUserStatus(profile.current, presence) : null);
+  let userActivity = $derived(
+    showStatus
+      ? resolveUserActivity({
+          userId,
+          profile: profile.current,
+          presence,
+          selfUserId: core.session?.user_id,
+          localActivity: richStatus.active,
+        })
+      : null
+  );
 
   function openProfile(event: MouseEvent & { currentTarget: HTMLButtonElement }): void {
     onProfile?.(userId, event.currentTarget);
@@ -79,7 +97,35 @@
     <span class="member-identity-text">
       <SenderName {displayName} {colors} nameClass="member-name" compact />
       {@render secondary?.()}
-      {#if userStatus}
+      {#if userActivity}
+        {@const activityText = i18n.t(activityVerbKey(userActivity.kind), {
+          name: userActivity.name,
+        })}
+        {@const elapsed = formatElapsedActivity(userActivity.startedAt, Date.now())}
+        {@const statusPart = userStatus
+          ? [userStatus.emoji, userStatus.text].filter(Boolean).join(' ')
+          : null}
+        {@const activityTooltip = [
+          activityText,
+          elapsed ? i18n.t('richStatus.elapsed', { time: elapsed }) : null,
+          statusPart,
+        ]
+          .filter(Boolean)
+          .join(' • ')}
+        <Tooltip label={activityTooltip}>
+          {#snippet trigger({ props })}
+            <span {...props} class="member-identity-activity">
+              <RichActivityIcon
+                kind={userActivity.kind}
+                size={12}
+                weight="fill"
+                class="member-identity-activity-icon"
+              />
+              <span class="member-identity-activity-text">{activityText}</span>
+            </span>
+          {/snippet}
+        </Tooltip>
+      {:else if userStatus}
         {@const statusLabel = [userStatus?.emoji, userStatus?.text].filter(Boolean).join(' ')}
         <Tooltip label={statusLabel}>
           {#snippet trigger({ props })}
@@ -179,6 +225,27 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .member-identity-activity {
+    align-items: center;
+    color: var(--surface-var-on-container);
+    display: inline-flex;
+    font-size: var(--font-size-small);
+    gap: var(--space-050);
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .member-identity-activity-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :global(.member-identity-activity-icon) {
+    color: var(--primary-main);
+    flex: none;
   }
 
   .member-identity-status-emoji {
