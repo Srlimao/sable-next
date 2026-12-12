@@ -13,6 +13,7 @@
   import type { RichActivity } from '#lib/platform/rich-status-types.js';
   import { activityVerbKey } from '#lib/rooms/rich-activity.js';
   import RichActivityIcon from '#lib/features/rich-status/RichActivityIcon.svelte';
+  import RichActivityTooltip from '#lib/features/rich-status/RichActivityTooltip.svelte';
   import PreviewSegments from '#lib/features/room/messages/PreviewSegments.svelte';
   import { previewSegments } from '#lib/features/room/messages/reply-preview.js';
   import { mediaPreviewSettings } from '#lib/settings/media-previews.svelte.js';
@@ -55,6 +56,9 @@
       name: peerActivity.name,
     })}
     <Tooltip label={activityLabel}>
+      {#snippet content()}
+        <RichActivityTooltip activity={peerActivity} />
+      {/snippet}
       {#snippet trigger({ props })}
         <span {...props} class="room-topic room-activity">
           <RichActivityIcon

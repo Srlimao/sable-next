@@ -51,6 +51,7 @@
   import { profileOverrides } from '#lib/profile/profile-overrides.svelte.js';
   import { supporter } from '#lib/supporter/supporter.svelte.js';
   import { PresenceStore, providePresenceStore } from '#lib/rooms/presence.svelte.js';
+  import { PRESENCE_KEEPALIVE_MS, resolveOutgoingPresence } from '#lib/rooms/presence-state.js';
   import { afterNavigate, goto, onNavigate } from '$app/navigation';
   import { tabTransition } from '#lib/ui/tab-transition.js';
   import { afterOverlayPops } from '#lib/platform/overlay-back.svelte.js';
@@ -754,22 +755,37 @@
     if (core.status !== 'ready') return;
 
     const revised = presenceOverride.supported;
-    const message = revised ? '' : preferences.presenceStatusMessage.trim();
     const picked = revised ? 'online' : preferences.presence;
-    const presence = preferences.sendPresence ? picked : 'offline';
     const activeGame =
-      preferences.sendPresence && presence !== 'offline' ? richStatus.active : null;
+      preferences.sendPresence && picked !== 'offline' ? richStatus.active : null;
     const activityStatus = activeGame ? formatActivityStatusMessage(activeGame) : null;
-    const away = presence === 'online' && (!active || idle) && activityStatus === null;
-    const status = activityStatus || (preferences.sendPresence && message ? message : null);
-    const timer = setTimeout(() => {
+    const outgoing = resolveOutgoingPresence({
+      sendPresence: preferences.sendPresence,
+      revised,
+      manualPresence: preferences.presence,
+      manualStatusMessage: preferences.presenceStatusMessage,
+      activityStatusMessage: activityStatus,
+      away,
+      inCall: callSession.active,
+    });
+    const publish = (): void => {
       void core.rpc.account
-        .setPresence({ presence: away ? 'unavailable' : presence, status_message: status })
+        .setPresence({
+          presence: outgoing.presence,
+          status_message: outgoing.statusMessage,
+        })
         .catch((error: unknown) => {
           console.debug('[sable presence] presence not sent', error);
         });
-    }, PRESENCE_SETTLE_MS);
-    return () => clearTimeout(timer);
+    };
+    const timer = setTimeout(publish, PRESENCE_SETTLE_MS);
+    const keepalive = outgoing.needsKeepalive
+      ? setInterval(publish, PRESENCE_KEEPALIVE_MS)
+      : undefined;
+    return () => {
+      clearTimeout(timer);
+      if (keepalive !== undefined) clearInterval(keepalive);
+    };
   });
 
   $effect(() => {
@@ -1185,6 +1201,7 @@
   let documentVisible = $derived(windowActivity.visible);
   let active = $derived(windowActivity.active);
   let idle = $derived(windowActivity.idle);
+  let away = $derived(windowActivity.away);
   let quietWhenActiveElsewhere = $derived(preferences.pushInactiveTimeout !== 'off');
 
   $effect(() => {

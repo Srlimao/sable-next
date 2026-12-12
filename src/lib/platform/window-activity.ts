@@ -1,6 +1,8 @@
 import { on } from 'svelte/events';
 import { createSubscriber } from 'svelte/reactivity';
 
+import { electronBridge } from './electron.js';
+
 let pageShown = true;
 let wasActive = true;
 let inactiveSince = 0;
@@ -86,6 +88,98 @@ const subscribeIdle = createSubscriber((notify) => {
   };
 });
 
+let away = false;
+
+const subscribeAway = createSubscriber((notify) => {
+  const bridge = electronBridge();
+  if (bridge?.onSystemIdleChanged) {
+    let active = true;
+    const setAway = (next: boolean): void => {
+      if (!active || next === away) return;
+      away = next;
+      notify();
+    };
+    const clearAway = (): void => {
+      setAway(false);
+    };
+    const offIdle = bridge.onSystemIdleChanged(setAway);
+    void bridge.getSystemIdle?.().then(setAway, () => {});
+    const offs = [
+      on(window, 'pointerdown', clearAway, { passive: true }),
+      on(window, 'keydown', clearAway, { passive: true }),
+    ];
+    return () => {
+      active = false;
+      away = false;
+      offIdle();
+      for (const off of offs) off();
+    };
+  }
+
+  let inputTimer: ReturnType<typeof setTimeout> | undefined;
+  let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+  let inputIdle = false;
+  let hiddenAway = false;
+  let lastInputAt = performance.now();
+
+  const recompute = (): void => {
+    const next = inputIdle || hiddenAway;
+    if (next === away) return;
+    away = next;
+    notify();
+  };
+
+  const checkInput = (): void => {
+    const quiet = performance.now() - lastInputAt;
+    if (quiet < IDLE_AFTER_MS) {
+      inputTimer = setTimeout(checkInput, IDLE_AFTER_MS - quiet);
+      return;
+    }
+    inputIdle = true;
+    recompute();
+  };
+
+  const onInput = (): void => {
+    lastInputAt = performance.now();
+    if (!inputIdle && !hiddenAway) return;
+    inputIdle = false;
+    hiddenAway = false;
+    clearTimeout(inputTimer);
+    inputTimer = setTimeout(checkInput, IDLE_AFTER_MS);
+    recompute();
+  };
+
+  const onVisibility = (): void => {
+    clearTimeout(hiddenTimer);
+    hiddenTimer = undefined;
+    if (document.visibilityState === 'visible') {
+      hiddenAway = false;
+      recompute();
+      return;
+    }
+    hiddenTimer = setTimeout(() => {
+      hiddenAway = true;
+      recompute();
+    }, IDLE_AFTER_MS);
+  };
+
+  inputTimer = setTimeout(checkInput, IDLE_AFTER_MS);
+  if (document.visibilityState !== 'visible') onVisibility();
+  const offs = [
+    on(window, 'pointermove', onInput, { passive: true }),
+    on(window, 'pointerdown', onInput, { passive: true }),
+    on(window, 'keydown', onInput, { passive: true }),
+    on(window, 'wheel', onInput, { passive: true }),
+    on(document, 'visibilitychange', onVisibility),
+  ];
+  return () => {
+    clearTimeout(inputTimer);
+    clearTimeout(hiddenTimer);
+    away = false;
+    for (const off of offs) off();
+  };
+});
+
 export const windowActivity = {
   get visible(): boolean {
     subscribe();
@@ -100,6 +194,11 @@ export const windowActivity = {
   get idle(): boolean {
     subscribeIdle();
     return idle;
+  },
+
+  get away(): boolean {
+    subscribeAway();
+    return away;
   },
 
   get recentlyResumed(): boolean {

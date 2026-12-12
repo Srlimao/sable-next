@@ -8,13 +8,10 @@
   import { UserProfile } from '#lib/profile/user-profile.svelte.js';
   import { usePresenceStore } from '#lib/rooms/presence.svelte.js';
   import { resolveUserStatus } from '#lib/rooms/user-status.js';
-  import {
-    activityVerbKey,
-    formatElapsedActivity,
-    resolveUserActivity,
-  } from '#lib/rooms/rich-activity.js';
+  import { activityVerbKey, resolveUserActivity } from '#lib/rooms/rich-activity.js';
   import { richStatus } from '#lib/features/rich-status/rich-status.svelte.js';
   import RichActivityIcon from '#lib/features/rich-status/RichActivityIcon.svelte';
+  import RichActivityTooltip from '#lib/features/rich-status/RichActivityTooltip.svelte';
   import Avatar from '#lib/ui/primitives/Avatar.svelte';
   import PresenceDot from '#lib/ui/primitives/PresenceDot.svelte';
   import Tooltip from '#lib/ui/primitives/Tooltip.svelte';
@@ -101,18 +98,10 @@
         {@const activityText = i18n.t(activityVerbKey(userActivity.kind), {
           name: userActivity.name,
         })}
-        {@const elapsed = formatElapsedActivity(userActivity.startedAt, Date.now())}
-        {@const statusPart = userStatus
-          ? [userStatus.emoji, userStatus.text].filter(Boolean).join(' ')
-          : null}
-        {@const activityTooltip = [
-          activityText,
-          elapsed ? i18n.t('richStatus.elapsed', { time: elapsed }) : null,
-          statusPart,
-        ]
-          .filter(Boolean)
-          .join(' • ')}
-        <Tooltip label={activityTooltip}>
+        <Tooltip label={activityText}>
+          {#snippet content()}
+            <RichActivityTooltip activity={userActivity} status={userStatus} />
+          {/snippet}
           {#snippet trigger({ props })}
             <span {...props} class="member-identity-activity">
               <RichActivityIcon

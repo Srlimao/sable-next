@@ -134,6 +134,16 @@ contextBridge.exposeInMainWorld('sableElectron', {
       ipcRenderer.removeListener('sable-rich-status-changed', listener);
     };
   },
+  getSystemIdle: () => ipcRenderer.invoke('sable-system-idle-state') as Promise<boolean>,
+  onSystemIdleChanged: (callback: (idle: boolean) => void) => {
+    const listener = (_event: IpcRendererEvent, idle: boolean) => {
+      callback(idle);
+    };
+    ipcRenderer.on('sable-system-idle-changed', listener);
+    return () => {
+      ipcRenderer.removeListener('sable-system-idle-changed', listener);
+    };
+  },
   updateVoiceOverlayConfig: (config: VoiceOverlayConfig, shortcutLabel: string) => {
     ipcRenderer.send('sable-voice-overlay-config', config, shortcutLabel);
   },

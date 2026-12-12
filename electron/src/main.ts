@@ -42,6 +42,7 @@ import { CallShortcuts, validBindings } from './call-shortcuts';
 import { VoiceOverlayManager } from './voice-overlay';
 import { sanitizeOverlayConfig, sanitizeOverlayState } from './voice-overlay-layout';
 import { RichStatusManager, sanitizeRichStatusConfig } from './rich-status';
+import { SystemIdleMonitor } from './system-idle';
 import { applyYoutubeEmbedReferer, YOUTUBE_EMBED_URLS } from './youtube-referer';
 import { fetchYoutubeShortsSequence } from './youtube-shorts';
 import type { VoiceOverlayAction } from '../../src/lib/platform/voice-overlay-types';
@@ -103,6 +104,14 @@ const richStatus = new RichStatusManager({
   onChange: (activity) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('sable-rich-status-changed', activity);
+    }
+  },
+});
+const systemIdle = new SystemIdleMonitor({
+  getIdleSeconds: () => powerMonitor.getSystemIdleTime(),
+  onChange: (idle) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('sable-system-idle-changed', idle);
     }
   },
 });
@@ -671,6 +680,11 @@ ipcMain.handle('sable-rich-status-apps', (event) => {
   return richStatus.listRunningApps();
 });
 
+ipcMain.handle('sable-system-idle-state', (event) => {
+  if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) return false;
+  return systemIdle.isIdle();
+});
+
 ipcMain.handle('sable-play-together-status', (event) => {
   if (!isAppFrame(event.senderFrame) || event.sender !== mainWindow?.webContents) {
     return 'unsupported';
@@ -1139,6 +1153,7 @@ if (!app.requestSingleInstanceLock()) {
       callShortcuts.stop();
       voiceOverlay.stop();
       richStatus.stop();
+      systemIdle.stop();
       playTogether.stop();
       screenAudio.stop();
       if (mainWindow && !mainWindow.isDestroyed()) rememberWindowState(mainWindow);
@@ -1166,11 +1181,20 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(() => {
+    systemIdle.start();
     powerMonitor.on('suspend', () => {
       callShortcuts.releaseAll();
+      systemIdle.setSuspended(true);
+    });
+    powerMonitor.on('resume', () => {
+      systemIdle.setSuspended(false);
     });
     powerMonitor.on('lock-screen', () => {
       callShortcuts.releaseAll();
+      systemIdle.setLocked(true);
+    });
+    powerMonitor.on('unlock-screen', () => {
+      systemIdle.setLocked(false);
     });
     registerDeepLinks();
     void waitForTrayHost().then(() => {

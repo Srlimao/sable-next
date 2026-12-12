@@ -81,6 +81,8 @@ export interface ElectronBridge {
   getRichStatus?(): Promise<RichActivity | null>;
   listRichStatusApps?(): Promise<RichStatusRunningApp[]>;
   onRichStatusChanged?(callback: (activity: RichActivity | null) => void): () => void;
+  getSystemIdle?(): Promise<boolean>;
+  onSystemIdleChanged?(callback: (idle: boolean) => void): () => void;
   updateVoiceOverlayConfig?(config: VoiceOverlayConfig, shortcutLabel: string): void;
   updateVoiceOverlayState?(state: VoiceOverlayState): void;
   toggleVoiceOverlayLock?(): void;
