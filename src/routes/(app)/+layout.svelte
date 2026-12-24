@@ -143,6 +143,10 @@
   import { PeerScreenshareCue } from '#lib/features/call/peer-screenshare-cue.js';
   import { isMusicBotUserId } from '#lib/features/music/music-bot-identity.js';
   import { MusicSession, provideMusicSession } from '#lib/features/music/music-session.svelte.js';
+  import {
+    SoundboardSession,
+    provideSoundboardSession,
+  } from '#lib/features/soundboard/soundboard-session.svelte.js';
   import { SystemCalls } from '#lib/features/call/system-calls.svelte.js';
   import {
     effectiveVolume,
@@ -248,6 +252,45 @@
     musicSession.trackRoom(callSession.active ? callSession.roomId : null);
   });
   onDestroy(() => musicSession.dispose());
+  const soundboardSession = new SoundboardSession({
+    core,
+    roomList,
+    call: {
+      get roomId() {
+        return callSession.roomId;
+      },
+      get active() {
+        return callSession.active;
+      },
+      get deafened() {
+        return callSession.deafened;
+      },
+      get ownIdentity() {
+        return callSession.transport.self?.identity;
+      },
+      get members() {
+        return callSession.members;
+      },
+      publishData: (payload, options) => callSession.publishData(payload, options),
+      onDataReceived: (listener) => callSession.onDataReceived(listener),
+    },
+  });
+  provideSoundboardSession(soundboardSession);
+  $effect(() => {
+    if (callSession.lifecycle === 'active' && callSession.roomId !== null) {
+      soundboardSession.attachCall();
+      return () => {
+        soundboardSession.detachCall();
+      };
+    }
+  });
+  $effect(() => {
+    soundboardSession.syncDeafened(callSession.deafened);
+  });
+  $effect(() => {
+    soundboardSession.setOutputDevice(preferences.audioOutputDevice);
+  });
+  onDestroy(() => soundboardSession.dispose());
   const stopCallDisconnects = watchCallDisconnects({
     core,
     callSession,
@@ -1465,6 +1508,11 @@
           music={musicSession}
           roomName={callSession.roomId ? (roomList.byId(callSession.roomId)?.name ?? '') : ''}
         />
+      {/await}
+    {/if}
+    {#if soundboardSession.drawerOpen}
+      {#await import('#lib/features/soundboard/SoundboardDrawer.svelte') then { default: SoundboardDrawer }}
+        <SoundboardDrawer soundboard={soundboardSession} />
       {/await}
     {/if}
     {#if screenSharePick}

@@ -1,7 +1,10 @@
 <script lang="ts">
   import { i18n } from '#lib/i18n.js';
+  import MegaphoneSimpleIcon from 'phosphor-svelte/lib/MegaphoneSimpleIcon';
   import UsersIcon from 'phosphor-svelte/lib/UsersIcon';
   import WaveformIcon from 'phosphor-svelte/lib/WaveformIcon';
+  import { maybeUseSoundboardSession } from '#lib/features/soundboard/soundboard-session.svelte.js';
+  import IconButton from '#lib/ui/primitives/IconButton.svelte';
   import Tooltip from '#lib/ui/primitives/Tooltip.svelte';
 
   import CallControls from './CallControls.svelte';
@@ -16,6 +19,7 @@
   }
 
   let { session, roomName, collapsed = false, onReturn }: Props = $props();
+  const soundboard = maybeUseSoundboardSession();
 
   let live = $derived(
     session.lifecycle === 'active' &&
@@ -83,7 +87,22 @@
     onToggleScreenShare={() => void session.toggleScreenShare()}
     onToggleDeafen={() => session.setDeafened(!session.deafened)}
     onHangUp={() => void session.leave()}
-  />
+  >
+    {#snippet extra()}
+      {#if soundboard}
+        <IconButton
+          variant={soundboard.drawerOpen || soundboard.activePlaybacks.length > 0
+            ? 'primary'
+            : 'ghost'}
+          size="small"
+          label={i18n.t('soundboard.openSoundboard')}
+          onclick={() => (soundboard.drawerOpen = !soundboard.drawerOpen)}
+        >
+          <MegaphoneSimpleIcon weight="bold" />
+        </IconButton>
+      {/if}
+    {/snippet}
+  </CallControls>
 </section>
 
 <style>

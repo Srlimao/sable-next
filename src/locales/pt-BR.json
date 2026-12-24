@@ -167,6 +167,7 @@
     "filterLabel": "Filtrar notificações"
   },
   "room": {
+    "settingsSoundboard": "Soundboard",
     "createJoinRuleRestricted": "Membros do espaço",
     "createAccessPublic": "Público",
     "createAccessLabel": "Acesso",
@@ -295,5 +296,44 @@
   },
   "a11y": {
     "loading": "Carregando"
+  },
+  "sounds": {
+    "soundboard": "Soundboard"
+  },
+  "soundboard": {
+    "title": "Soundboard",
+    "openSoundboard": "Abrir soundboard",
+    "searchPlaceholder": "Buscar sons...",
+    "addSound": "Adicionar som",
+    "editSound": "Editar som",
+    "deleteSound": "Excluir {{name}}",
+    "deleteConfirm": "Excluir \"{{name}}\"?",
+    "deleteHint": "Todos neste servidor perderão acesso a este som.",
+    "emptyServer": "Nenhum som neste servidor ainda. Adicione um áudio para todos tocarem na chamada.",
+    "emptyNoPermission": "Nenhum som neste servidor ainda.",
+    "thisServer": "Este servidor",
+    "otherServers": "Outros servidores",
+    "pickFile": "Escolher arquivo de áudio",
+    "nameLabel": "Nome do som",
+    "namePlaceholder": "Buzina",
+    "emojiLabel": "Emoji",
+    "clearEmoji": "Limpar",
+    "volumeLabel": "Volume padrão",
+    "trimRange": "{{start}} – {{end}} ({{duration}})",
+    "trimStart": "Início do corte",
+    "trimEnd": "Fim do corte",
+    "preview": "Ouvir prévia",
+    "previewSound": "Ouvir prévia de {{name}}",
+    "stopPreview": "Parar prévia",
+    "stopAll": "Parar todos",
+    "save": "Salvar",
+    "uploading": "Enviando...",
+    "allowMembersTitle": "Permitir que todos os membros adicionem sons",
+    "allowMembersHint": "Quando ativado, qualquer membro pode adicionar, editar ou remover sons neste servidor.",
+    "errorTooLarge": "O arquivo de áudio é muito grande (máx. 10 MB).",
+    "errorDecode": "Não foi possível decodificar este arquivo de áudio.",
+    "errorSave": "Não foi possível salvar este som.",
+    "errorDelete": "Não foi possível excluir este som.",
+    "playedBy": "{{sound}} · {{name}}"
   }
 }

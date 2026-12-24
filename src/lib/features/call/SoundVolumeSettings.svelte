@@ -9,6 +9,7 @@
 
   import '#lib/ui/primitives/settings-row.css';
   import BellIcon from 'phosphor-svelte/lib/BellIcon';
+  import MegaphoneSimpleIcon from 'phosphor-svelte/lib/MegaphoneSimpleIcon';
   import VideoCameraSlashIcon from 'phosphor-svelte/lib/VideoCameraSlashIcon';
   import MicrophoneSlashIcon from 'phosphor-svelte/lib/MicrophoneSlashIcon';
   import HeadphonesIcon from 'phosphor-svelte/lib/HeadphonesIcon';
@@ -211,6 +212,54 @@
         {#each SOUNDS.filter((sound) => sound.category === category.name) as sound (sound.sound)}
           {@render soundSnippet(sound)}
         {/each}
+        {#if category.name === 'calls'}
+          <SettingsRow
+            id="sound-volume-soundboard"
+            title={i18n.t('sounds.soundboard')}
+            key="soundsSoundboardVolume"
+          >
+            {#snippet before()}<MegaphoneSimpleIcon aria-hidden="true" />{/snippet}
+            <div class="range" data-max-range={PREFERENCE_RANGES.soundsSoundboardVolume.max}>
+              <Slider
+                min={PREFERENCE_RANGES.soundsSoundboardVolume.min}
+                max={PREFERENCE_RANGES.soundsSoundboardVolume.max}
+                step={0.05}
+                label={i18n.t('sounds.soundboard')}
+                value={preferences.soundsSoundboardVolume}
+                oninput={(value) => {
+                  preferences.soundsSoundboardVolume = value;
+                }}
+                oncommit={(value) => {
+                  setPreference('soundsSoundboardVolume', value);
+                }}
+              />
+              <label class="form-control range-reading">
+                <input
+                  class="range-input"
+                  type="number"
+                  inputmode="numeric"
+                  min={Math.round(PREFERENCE_RANGES.soundsSoundboardVolume.min * 100)}
+                  max={Math.round(PREFERENCE_RANGES.soundsSoundboardVolume.max * 100)}
+                  step={5}
+                  value={Math.round(preferences.soundsSoundboardVolume * 100)}
+                  aria-label={i18n.t('settings.rangePercent', {
+                    name: i18n.t('sounds.soundboard'),
+                  })}
+                  onchange={(event) => {
+                    const typed = Number(event.currentTarget.value) / 100;
+                    if (event.currentTarget.value !== '' && Number.isFinite(typed)) {
+                      const { min, max } = PREFERENCE_RANGES.soundsSoundboardVolume;
+                      setPreference('soundsSoundboardVolume', clamp(typed, min, max));
+                    }
+                    event.currentTarget.value = String(
+                      Math.round(preferences.soundsSoundboardVolume * 100)
+                    );
+                  }}
+                /><span class="range-suffix" aria-hidden="true">%</span>
+              </label>
+            </div>
+          </SettingsRow>
+        {/if}
       </ul>
     {/each}
   </div>

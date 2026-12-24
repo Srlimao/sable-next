@@ -40,6 +40,7 @@
   } from './participant-volumes.svelte.js';
   import PlayTogetherGuestControls from './play-together/PlayTogetherGuestControls.svelte';
   import type { PlayTogetherSession } from './play-together/play-together-session.svelte.js';
+  import type { ActiveSoundPlayback } from '#lib/features/soundboard/types.js';
 
   interface Props {
     participant: CallParticipant;
@@ -57,6 +58,7 @@
     onWatchScreen?: () => void;
     onVolumeChange?: (identity: string, volume: number) => void;
     playTogether?: PlayTogetherSession;
+    activeSound?: ActiveSoundPlayback | null;
   }
 
   let {
@@ -75,6 +77,7 @@
     onWatchScreen,
     onVolumeChange,
     playTogether,
+    activeSound = null,
   }: Props = $props();
 
   function applyVolume(next: number): void {
@@ -361,6 +364,13 @@
       local={participant.local === true}
       trackId={videoTrackId}
     />
+  {/if}
+
+  {#if activeSound && !screen}
+    <div class="sound-badge" role="status">
+      {#if activeSound.emoji}<span aria-hidden="true">{activeSound.emoji}</span>{/if}
+      <span class="sound-badge-name">{activeSound.name}</span>
+    </div>
   {/if}
 
   {#if volumeOpen && adjustable}
@@ -656,6 +666,49 @@
     font-variant-numeric: tabular-nums;
     inline-size: 2.5rem;
     text-align: end;
+  }
+
+  .sound-badge {
+    align-items: center;
+    background: var(--tile-scrim);
+    border: var(--border-width) solid var(--primary-main-line);
+    border-radius: var(--radii-pill);
+    color: var(--picker-white);
+    display: inline-flex;
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-bold);
+    gap: var(--space-050);
+    inset-block-start: var(--space-150);
+    inset-inline-start: var(--space-150);
+    max-inline-size: calc(100% - var(--space-300));
+    padding: var(--space-050) var(--space-150);
+    pointer-events: none;
+    position: absolute;
+    z-index: 2;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .sound-badge {
+      animation: sound-badge-pop 0.18s var(--motion-easing-emphasized);
+    }
+  }
+
+  .sound-badge-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @keyframes sound-badge-pop {
+    from {
+      opacity: 0;
+      scale: 0.9;
+    }
+
+    to {
+      opacity: 1;
+      scale: 1;
+    }
   }
 
   @supports not (color: color-mix(in srgb, black, white)) {

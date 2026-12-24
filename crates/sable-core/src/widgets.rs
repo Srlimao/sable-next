@@ -50,6 +50,7 @@ const MUSIC_STATE_EVENT_TYPE: &str = "moe.sable.music.state";
 const MUSIC_SEARCH_EVENT_TYPE: &str = "moe.sable.music.search_results";
 const CALL_DISCONNECT_EVENT_TYPE: &str = "moe.sable.call.disconnect";
 const CALL_MOVE_EVENT_TYPE: &str = "moe.sable.call.move";
+const SOUNDBOARD_SOUND_EVENT_TYPE: &str = "moe.sable.soundboard.sound";
 const DEFAULT_INTEGRATION_MANAGER: (&str, &str) =
     ("https://scalar.vector.im/api", "https://scalar.vector.im");
 
@@ -1133,6 +1134,7 @@ impl SignedIn {
                                     | MUSIC_SEARCH_EVENT_TYPE
                                     | CALL_DISCONNECT_EVENT_TYPE
                                     | CALL_MOVE_EVENT_TYPE
+                                    | SOUNDBOARD_SOUND_EVENT_TYPE
                             )
                         )
                     {

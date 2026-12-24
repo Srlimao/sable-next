@@ -731,8 +731,10 @@ impl SignedIn {
             })
             .collect();
 
-        if event_type == "im.vector.modular.widgets"
-            && room.state() == matrix_sdk::RoomState::Joined
+        if matches!(
+            event_type,
+            "im.vector.modular.widgets" | "moe.sable.soundboard.sound"
+        ) && room.state() == matrix_sdk::RoomState::Joined
         {
             if let Some(probed) = self.probed_state().events(room_id, event_type) {
                 return Ok(probed);

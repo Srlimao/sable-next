@@ -5,6 +5,7 @@
   import EyeSlashIcon from 'phosphor-svelte/lib/EyeSlashIcon';
   import GameControllerIcon from 'phosphor-svelte/lib/GameControllerIcon';
   import LockIcon from 'phosphor-svelte/lib/LockSimpleIcon';
+  import MegaphoneSimpleIcon from 'phosphor-svelte/lib/MegaphoneSimpleIcon';
   import MicrophoneSlashIcon from 'phosphor-svelte/lib/MicrophoneSlashIcon';
   import MonitorArrowUpIcon from 'phosphor-svelte/lib/MonitorArrowUpIcon';
   import MonitorIcon from 'phosphor-svelte/lib/MonitorIcon';
@@ -58,6 +59,7 @@
   import { callFullscreen } from './call-fullscreen.svelte.js';
   import { isMusicBotUserId } from '#lib/features/music/music-bot-identity.js';
   import { maybeUseMusicSession } from '#lib/features/music/music-session.svelte.js';
+  import { maybeUseSoundboardSession } from '#lib/features/soundboard/soundboard-session.svelte.js';
   import PlayTogetherHostPopover from './play-together/PlayTogetherHostPopover.svelte';
 
   interface Props {
@@ -70,6 +72,8 @@
   let { session, members, onInvite, onOpenSettings }: Props = $props();
 
   const music = maybeUseMusicSession();
+  const soundboard = maybeUseSoundboardSession();
+  let latestSound = $derived(soundboard?.activePlaybacks.at(-1) ?? null);
 
   const CHROME_IDLE_MS = 3500;
 
@@ -423,8 +427,31 @@
               <MusicNotesSimpleIcon weight="bold" />
             </IconButton>
           {/if}
+          {#if soundboard}
+            <IconButton
+              variant={soundboard.drawerOpen || soundboard.activePlaybacks.length > 0
+                ? 'primary'
+                : 'secondary'}
+              size="large"
+              label={i18n.t('soundboard.openSoundboard')}
+              onclick={() => (soundboard.drawerOpen = !soundboard.drawerOpen)}
+            >
+              <MegaphoneSimpleIcon weight="bold" />
+            </IconButton>
+          {/if}
         {/snippet}
       </CallControls>
+      {#if participantsHidden && latestSound}
+        <div class="sound-pill" role="status">
+          {#if latestSound.emoji}<span>{latestSound.emoji}</span>{/if}
+          <span class="sound-pill-text">
+            {i18n.t('soundboard.playedBy', {
+              sound: latestSound.name,
+              name: tileNames.get(latestSound.senderIdentity) ?? profileOf(latestSound.senderIdentity).name,
+            })}
+          </span>
+        </div>
+      {/if}
       {#if busy}
         <p class="securing">{i18n.t('call.controlsLocked')}</p>
       {/if}
@@ -638,6 +665,9 @@
     playTogether={item.source === 'screen' && !item.participant.local
       ? session.playTogether
       : undefined}
+    activeSound={item.source === 'camera'
+      ? (soundboard?.activeByIdentity.get(item.participant.identity) ?? null)
+      : null}
   />
 {/snippet}
 
@@ -1012,6 +1042,29 @@
 
   .resting .dock {
     translate: 0 0.5rem;
+  }
+
+  .sound-pill {
+    align-items: center;
+    background: color-mix(in srgb, var(--bg-container) 92%, transparent);
+    border: var(--border-width) solid var(--primary-main-line);
+    border-radius: var(--radii-pill);
+    bottom: calc(100% + var(--space-150));
+    box-shadow: var(--shadow-float);
+    color: var(--bg-on-container);
+    display: inline-flex;
+    font-size: var(--font-size-small);
+    gap: var(--space-100);
+    inset-inline-start: 50%;
+    padding: var(--space-050) var(--space-200);
+    pointer-events: none;
+    position: absolute;
+    translate: -50% 0;
+    white-space: nowrap;
+  }
+
+  .sound-pill-text {
+    font-weight: var(--font-weight-medium);
   }
 
   @supports not (color: color-mix(in srgb, black, white)) {

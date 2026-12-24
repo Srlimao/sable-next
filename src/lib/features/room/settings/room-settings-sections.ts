@@ -7,6 +7,7 @@ import PaletteIcon from 'phosphor-svelte/lib/PaletteIcon';
 import ScrollIcon from 'phosphor-svelte/lib/ScrollIcon';
 import ShieldCheckIcon from 'phosphor-svelte/lib/ShieldCheckIcon';
 import LockIcon from 'phosphor-svelte/lib/LockIcon';
+import MegaphoneSimpleIcon from 'phosphor-svelte/lib/MegaphoneSimpleIcon';
 import SmileyIcon from 'phosphor-svelte/lib/SmileyIcon';
 import TerminalIcon from 'phosphor-svelte/lib/TerminalIcon';
 import UserIcon from 'phosphor-svelte/lib/UserIcon';
@@ -22,6 +23,7 @@ export type RoomSettingsSectionId =
   | 'moderation'
   | 'cosmetics'
   | 'emojis-stickers'
+  | 'soundboard'
   | 'developer-tools';
 
 export interface RoomSettingsSection {
@@ -50,6 +52,7 @@ const ALL: readonly (RoomSettingsSection & {
   },
   { id: 'cosmetics', label: 'room.settingsCosmetics', icon: PaintBrushIcon },
   { id: 'emojis-stickers', label: 'room.settingsEmojis', icon: SmileyIcon },
+  { id: 'soundboard', label: 'room.settingsSoundboard', icon: MegaphoneSimpleIcon },
   { id: 'developer-tools', label: 'common.developerTools', icon: TerminalIcon },
 ];
 

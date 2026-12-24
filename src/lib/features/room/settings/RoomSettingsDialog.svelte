@@ -30,6 +30,7 @@
   import RoomModerationSettings from './RoomModerationSettings.svelte';
   import RoomPermissionsSettings from './RoomPermissionsSettings.svelte';
   import RoomRulesSettings from './RoomRulesSettings.svelte';
+  import RoomSoundboardSettings from './RoomSoundboardSettings.svelte';
   import { roomSettingsSections, type RoomSettingsSectionId } from './room-settings-sections';
 
   interface Props {
@@ -202,6 +203,8 @@
     <RoomCosmeticsSettings {room} {permissions} {levels} />
   {:else if active === 'emojis-stickers'}
     <RoomEmojiSettings {room} {permissions} {levels} />
+  {:else if active === 'soundboard'}
+    <RoomSoundboardSettings {room} {permissions} {levels} />
   {:else}
     <RoomDeveloperSettings {room} {permissions} {levels} />
   {/if}
