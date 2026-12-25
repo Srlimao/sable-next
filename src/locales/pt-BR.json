@@ -328,12 +328,15 @@
     "stopAll": "Parar todos",
     "save": "Salvar",
     "uploading": "Enviando...",
-    "allowMembersTitle": "Permitir que todos os membros adicionem sons",
+    "allowMembersTitle": "Permitir que todos gerenciem sons",
     "allowMembersHint": "Quando ativado, qualquer membro pode adicionar, editar ou remover sons neste servidor.",
+    "manageSounds": "Gerenciar sons",
+    "manageNeedsAdmin": "Peça a um admin do servidor para abrir Gerenciar sons uma vez para liberar para todos.",
     "errorTooLarge": "O arquivo de áudio é muito grande (máx. 10 MB).",
     "errorDecode": "Não foi possível decodificar este arquivo de áudio.",
     "errorSave": "Não foi possível salvar este som.",
     "errorDelete": "Não foi possível excluir este som.",
+    "errorPlay": "Não foi possível reproduzir este som.",
     "playedBy": "{{sound}} · {{name}}"
   }
 }

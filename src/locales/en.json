@@ -4897,12 +4897,15 @@
     "stopAll": "Stop all",
     "save": "Save",
     "uploading": "Uploading...",
-    "allowMembersTitle": "Allow all members to add sounds",
+    "allowMembersTitle": "Allow all members to manage sounds",
     "allowMembersHint": "When enabled, any member can add, edit, or remove sounds in this server.",
+    "manageSounds": "Manage sounds",
+    "manageNeedsAdmin": "Ask a server admin to open Manage sounds once to let everyone add and edit sounds.",
     "errorTooLarge": "Audio file is too large (max 10 MB).",
     "errorDecode": "Could not decode this audio file.",
     "errorSave": "Could not save this sound.",
     "errorDelete": "Could not delete this sound.",
+    "errorPlay": "Could not play this sound.",
     "playedBy": "{{sound}} · {{name}}"
   }
 }

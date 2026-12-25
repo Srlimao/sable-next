@@ -3,7 +3,7 @@
   import MegaphoneSimpleIcon from 'phosphor-svelte/lib/MegaphoneSimpleIcon';
 
   import { i18n } from '#lib/i18n.js';
-  import type { SoundboardSound } from './types';
+  import { formatSoundDuration, type SoundboardSound } from './types.js';
 
   interface Props {
     sound: SoundboardSound;
@@ -14,9 +14,10 @@
   }
 
   let { sound, playing = false, disabled = false, onPlay, onPreview }: Props = $props();
+  let durationLabel = $derived(formatSoundDuration(sound.trimEndMs - sound.trimStartMs));
 </script>
 
-<div class={['sound-tile', { playing }]}>
+<div class={['sound-row', { playing }]}>
   <button
     class="play-btn"
     type="button"
@@ -32,6 +33,7 @@
       {/if}
     </span>
     <span class="name">{sound.name}</span>
+    <span class="duration">{durationLabel}</span>
   </button>
   <button
     class="preview-btn"
@@ -48,32 +50,32 @@
 </div>
 
 <style>
-  .sound-tile {
-    align-items: stretch;
+  .sound-row {
+    align-items: center;
     background: var(--surface-var-container);
-    border: var(--border-width) solid var(--surface-container-line);
+    border: var(--border-width) solid transparent;
     border-radius: var(--radii-300);
     color: var(--surface-on-container);
     display: flex;
+    gap: var(--space-050);
     min-width: 0;
-    overflow: hidden;
-    position: relative;
+    padding-inline-end: var(--space-100);
     transition:
       background var(--motion-fast) var(--motion-easing-standard),
       border-color var(--motion-fast) var(--motion-easing-standard);
   }
 
-  .sound-tile:hover {
+  .sound-row:hover {
     background: var(--surface-container-hover);
     border-color: var(--primary-main-line);
   }
 
-  .sound-tile.playing {
+  .sound-row.playing {
     border-color: var(--primary-main);
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .sound-tile.playing {
+    .sound-row.playing {
       animation: sound-pulse 0.8s var(--motion-easing-standard) infinite alternate;
     }
   }
@@ -86,14 +88,12 @@
     cursor: pointer;
     display: flex;
     flex: 1;
-    flex-direction: column;
     font: inherit;
-    gap: var(--space-050);
-    justify-content: center;
-    min-height: 4.25rem;
+    gap: var(--space-150);
+    min-height: 2.5rem;
     min-width: 0;
-    padding: var(--space-150) var(--space-200);
-    text-align: center;
+    padding: var(--space-100) var(--space-150);
+    text-align: start;
   }
 
   .play-btn:focus-visible {
@@ -104,59 +104,71 @@
   .emoji {
     align-items: center;
     display: inline-flex;
+    flex: none;
     font-size: var(--font-size-heading);
     justify-content: center;
     line-height: 1;
     min-height: 1.5rem;
+    min-width: 1.5rem;
   }
 
   .emoji :global(svg) {
     color: var(--primary-main);
-    height: 1.25rem;
-    width: 1.25rem;
+    height: 1.125rem;
+    width: 1.125rem;
   }
 
   .name {
+    flex: 1;
     font-size: var(--font-size-small);
     font-weight: var(--font-weight-medium);
-    max-inline-size: 100%;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .duration {
+    color: var(--surface-var-on-container);
+    flex: none;
+    font-size: var(--font-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
   .preview-btn {
     align-items: center;
-    background: color-mix(in srgb, var(--bg-container) 88%, transparent);
+    background: transparent;
     border: 0;
     border-radius: var(--radii-pill);
     color: var(--surface-var-on-container);
     cursor: pointer;
     display: inline-flex;
-    height: 1.5rem;
-    inset-block-start: 0.25rem;
-    inset-inline-end: 0.25rem;
+    flex: none;
+    height: 1.75rem;
     justify-content: center;
-    opacity: 0;
+    opacity: 0.45;
     padding: 0;
-    position: absolute;
-    transition: opacity var(--motion-fast) var(--motion-easing-standard);
-    width: 1.5rem;
+    transition:
+      background var(--motion-fast) var(--motion-easing-standard),
+      color var(--motion-fast) var(--motion-easing-standard),
+      opacity var(--motion-fast) var(--motion-easing-standard);
+    width: 1.75rem;
   }
 
   .preview-btn :global(svg) {
-    height: 0.875rem;
-    width: 0.875rem;
+    height: 0.95rem;
+    width: 0.95rem;
   }
 
   .preview-btn:hover,
   .preview-btn:focus-visible {
     background: var(--primary-main);
     color: var(--primary-on-main);
+    opacity: 1;
   }
 
-  .sound-tile:hover .preview-btn,
-  .sound-tile:focus-within .preview-btn {
+  .sound-row:hover .preview-btn,
+  .sound-row:focus-within .preview-btn {
     opacity: 1;
   }
 

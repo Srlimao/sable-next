@@ -274,13 +274,16 @@
       publishData: (payload, options) => callSession.publishData(payload, options),
       onDataReceived: (listener) => callSession.onDataReceived(listener),
     },
+    onPlaybackError: () => {
+      toasts.error(i18n.t('soundboard.errorPlay'));
+    },
   });
   provideSoundboardSession(soundboardSession);
   $effect(() => {
     if (callSession.lifecycle === 'active' && callSession.roomId !== null) {
-      soundboardSession.attachCall();
+      untrack(() => soundboardSession.attachCall());
       return () => {
-        soundboardSession.detachCall();
+        untrack(() => soundboardSession.detachCall());
       };
     }
   });

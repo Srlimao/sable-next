@@ -1,11 +1,21 @@
+import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { CallDataPacket } from '#lib/features/call/call-transport.js';
-import type { CoreEvent } from '#src/generated/protocol';
+import type { CoreEvent, RoomPowerLevelsView } from '#src/generated/protocol';
 import type { SoundboardPlayer } from './soundboard-player';
 import { SENDER_COOLDOWN_MS, SoundboardSession } from './soundboard-session.svelte.js';
 import { decodeSoundboardPacket, encodeSoundboardPacket, SOUNDBOARD_EVENT_TYPE, SOUNDBOARD_TOPIC } from './types';
 
-function createHarness(options: { deafened?: boolean; globalVolume?: number; participantVol?: number } = {}) {
+function createHarness(
+  options: {
+    deafened?: boolean;
+    globalVolume?: number;
+    participantVol?: number;
+    canChangePowerLevels?: boolean;
+    ownPowerLevel?: number;
+    soundEventLevel?: number;
+  } = {}
+) {
   let nowMs = 1_000;
   let dataListener: ((packet: CallDataPacket) => void) | null = null;
   const eventListeners: ((event: CoreEvent) => void)[] = [];
@@ -33,10 +43,11 @@ function createHarness(options: { deafened?: boolean; globalVolume?: number; par
     ],
   };
 
+  const stopAll = vi.fn();
   const mockPlayer = {
     setOutputDevice: vi.fn(),
     evict: vi.fn(),
-    stopAll: vi.fn(),
+    stopAll,
     dispose: vi.fn(),
     playBuffer: vi.fn(() => ({ stop: vi.fn() })),
     playFromUrl: vi.fn((url: string, _fetch: unknown, opts: { playId: string; gain?: number }) => {
@@ -49,6 +60,34 @@ function createHarness(options: { deafened?: boolean; globalVolume?: number; par
   const fullState = vi.fn(({ room_id }: { room_id: string }) =>
     Promise.resolve(stateEvents[room_id] ?? [])
   );
+  const eventsMap: Record<string, number> =
+    options.soundEventLevel !== undefined ? { [SOUNDBOARD_EVENT_TYPE]: options.soundEventLevel } : {};
+  const powerLevels: RoomPowerLevelsView = {
+    ban: 50,
+    events: eventsMap,
+    events_default: 0,
+    invite: 0,
+    kick: 50,
+    notifications_room: 50,
+    redact: 50,
+    state_default: 50,
+    users: {},
+    users_default: 0,
+  };
+  const setPowerLevel = vi.fn(
+    ({ levels, level }: { levels: RoomPowerLevelsView; level: number }) =>
+      Promise.resolve({
+        ...levels,
+        events: { ...levels.events, [SOUNDBOARD_EVENT_TYPE]: level },
+      })
+  );
+  const permissionsFn = vi.fn(() =>
+    Promise.resolve({
+      own_power_level: options.ownPowerLevel ?? 100,
+      can_change_power_levels: options.canChangePowerLevels ?? true,
+    })
+  );
+  const powerLevelsFn = vi.fn(() => Promise.resolve(powerLevels));
 
   const call = {
     roomId: '!voice:e',
@@ -80,7 +119,14 @@ function createHarness(options: { deafened?: boolean; globalVolume?: number; par
   const session = new SoundboardSession({
     core: {
       session: { user_id: '@alice:e' } as never,
-      rpc: { room_state: { fullState, sendEvent } } as never,
+      rpc: {
+        room_state: { fullState, sendEvent },
+        members: {
+          permissions: permissionsFn,
+          powerLevels: powerLevelsFn,
+          setPowerLevel,
+        },
+      } as never,
       media: {
         fetchMedia: vi.fn(() => Promise.resolve(new Uint8Array([1, 2, 3]))),
         uploadMedia: vi.fn(() => Promise.resolve('mxc://e/uploaded')),
@@ -109,10 +155,12 @@ function createHarness(options: { deafened?: boolean; globalVolume?: number; par
     session,
     call,
     mockPlayer,
+    stopAll,
     published,
     played,
     sendEvent,
     fullState,
+    setPowerLevel,
     advance: (ms: number) => {
       nowMs += ms;
     },
@@ -218,5 +266,71 @@ describe('SoundboardSession', () => {
       spaceId: '!space:e',
     });
     session.dispose();
+  });
+
+  it('does not re-run attachCall effect or call stopAll when playback starts', async () => {
+    const { session, stopAll, emitPacket } = createHarness();
+    await session.loadSpace('!space:e');
+    const sound = session.soundsForSpace('!space:e')[0];
+
+    const cleanup = $effect.root(() => {
+      $effect(() => {
+        session.attachCall();
+        return () => {
+          session.detachCall();
+        };
+      });
+    });
+
+    flushSync();
+    const callsAfterAttach = stopAll.mock.calls.length;
+
+    await session.playSound(sound);
+    flushSync();
+
+    expect(stopAll.mock.calls.length).toBe(callsAfterAttach);
+    expect(session.activePlaybacks).toHaveLength(1);
+
+    emitPacket(
+      'peer1',
+      encodeSoundboardPacket({
+        v: 1,
+        type: 'play',
+        playId: 'remote-1',
+        soundId: 's1',
+        spaceId: '!space:e',
+        name: 'Horn',
+        emoji: '📯',
+        url: 'mxc://e/horn',
+        volume: 1,
+        trimStartMs: 0,
+        trimEndMs: 1500,
+      })
+    );
+    flushSync();
+
+    expect(stopAll.mock.calls.length).toBe(callsAfterAttach);
+    expect(session.activePlaybacks).toHaveLength(2);
+    cleanup();
+    session.dispose();
+  });
+
+  it('auto-opens soundboard permissions for admins only when unset', async () => {
+    const unset = createHarness({ canChangePowerLevels: true, ownPowerLevel: 100 });
+    const openState = await unset.session.ensureOpenPermissions('!space:e');
+    expect(unset.setPowerLevel).toHaveBeenCalledTimes(1);
+    expect(openState.membersCanManage).toBe(true);
+    expect(openState.canEdit).toBe(true);
+    unset.session.dispose();
+
+    const restricted = createHarness({
+      canChangePowerLevels: true,
+      ownPowerLevel: 100,
+      soundEventLevel: 50,
+    });
+    const restrictedState = await restricted.session.ensureOpenPermissions('!space:e');
+    expect(restricted.setPowerLevel).not.toHaveBeenCalled();
+    expect(restrictedState.membersCanManage).toBe(false);
+    restricted.session.dispose();
   });
 });

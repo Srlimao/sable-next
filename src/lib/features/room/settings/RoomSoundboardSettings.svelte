@@ -67,6 +67,12 @@
     if (!target || !soundboard) return;
     currentLevels = null;
     void soundboard.loadSpace(target, true);
+    void soundboard
+      .ensureOpenPermissions(target)
+      .then((state) => {
+        if (state.levels) currentLevels = state.levels;
+      })
+      .catch(() => {});
   });
 
   function openAdd(): void {

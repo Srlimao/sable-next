@@ -33,13 +33,15 @@ interface ActiveSource {
 export class SoundboardPlayer {
   #context: SinkAudioContext | undefined;
   #outputDevice = '';
+  #sinkReady: Promise<void> = Promise.resolve();
+  #stopGeneration = 0;
   #bufferCache = new Map<string, AudioBuffer>();
   #active = new Map<string, ActiveSource>();
 
   setOutputDevice(deviceId: string): void {
     this.#outputDevice = deviceId;
     if (this.#context) {
-      void this.#applyOutputDevice(this.#context, deviceId);
+      this.#sinkReady = this.#applyOutputDevice(this.#context, deviceId);
     }
   }
 
@@ -59,7 +61,7 @@ export class SoundboardPlayer {
     const context: SinkAudioContext = new AudioContext();
     this.#context = context;
     if (this.#outputDevice) {
-      void this.#applyOutputDevice(context, this.#outputDevice);
+      this.#sinkReady = this.#applyOutputDevice(context, this.#outputDevice);
     }
     return context;
   }
@@ -105,15 +107,27 @@ export class SoundboardPlayer {
       if (oldestKey !== undefined) this.#active.get(oldestKey)?.stop();
     }
 
+    const generation = this.#stopGeneration;
     const context = this.#ensureContext();
+    if (context.state !== 'running') {
+      void context.resume().catch(() => {});
+    }
     let buffer = this.#getCachedBuffer(url);
     if (!buffer) {
       const bytes = await fetchBytes(url);
+      if (generation !== this.#stopGeneration) {
+        options.onEnded?.();
+        return { stop: () => {} };
+      }
       if (bytes.byteLength === 0 || bytes.byteLength > MAX_FETCH_BYTES) {
         options.onEnded?.();
         return { stop: () => {} };
       }
       buffer = await context.decodeAudioData(bytes.slice().buffer);
+      if (generation !== this.#stopGeneration) {
+        options.onEnded?.();
+        return { stop: () => {} };
+      }
       this.#rememberBuffer(url, buffer);
     }
 
@@ -121,6 +135,7 @@ export class SoundboardPlayer {
   }
 
   playBuffer(buffer: AudioBuffer, options: SoundPlaybackOptions): SoundPlaybackHandle {
+    const generation = this.#stopGeneration;
     const context = this.#ensureContext();
     if (this.#active.size >= MAX_CONCURRENT_PLAYBACKS) {
       const oldestKey = this.#active.keys().next().value;
@@ -167,7 +182,10 @@ export class SoundboardPlayer {
     this.#active.set(options.playId, { playId: options.playId, source, gain: gainNode, stop });
 
     const startPlayback = (): void => {
-      if (finished) return;
+      if (finished || generation !== this.#stopGeneration) {
+        cleanup();
+        return;
+      }
       try {
         source.start(0, startSec, playDurationSec);
       } catch {
@@ -175,11 +193,11 @@ export class SoundboardPlayer {
       }
     };
 
-    if (context.state === 'running') {
-      startPlayback();
-    } else {
-      void context.resume().then(startPlayback, cleanup);
-    }
+    const ready = Promise.all([
+      this.#sinkReady,
+      context.state === 'running' ? Promise.resolve() : context.resume(),
+    ]);
+    void ready.then(startPlayback, cleanup);
 
     return { stop };
   }
@@ -189,6 +207,7 @@ export class SoundboardPlayer {
   }
 
   stopAll(): void {
+    this.#stopGeneration += 1;
     for (const active of [...this.#active.values()]) {
       active.stop();
     }
@@ -199,6 +218,7 @@ export class SoundboardPlayer {
     this.#bufferCache.clear();
     const current = this.#context;
     this.#context = undefined;
+    this.#sinkReady = Promise.resolve();
     if (current && current.state !== 'closed') {
       void current.close().catch(() => {});
     }

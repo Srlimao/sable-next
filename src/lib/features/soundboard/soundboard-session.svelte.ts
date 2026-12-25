@@ -1,11 +1,16 @@
 import { getContext, setContext } from 'svelte';
-import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
-import type { CallMemberView, CoreEvent, RoomListItemView } from '#src/generated/protocol';
+import type {
+  CallMemberView,
+  CoreEvent,
+  RoomListItemView,
+  RoomPowerLevelsView,
+} from '#src/generated/protocol';
 import type { CoreClient } from '#lib/core/client.svelte.js';
 import type { CallDataPacket, CallDataPublishOptions } from '#lib/features/call/call-transport.js';
 import { participantVolume } from '#lib/features/call/participant-volumes.svelte.js';
 import { isRecord } from '#lib/guards.js';
+import { canSendState } from '#lib/model/model.js';
 import type { RoomList } from '#lib/rooms/room-list.svelte.js';
 import { ancestorSpaceIds } from '#lib/rooms/spaces.js';
 import { preferences } from '#lib/settings/preferences.svelte.js';
@@ -48,6 +53,14 @@ export interface SoundboardSessionDeps {
   now?: () => number;
   getGlobalVolume?: () => number;
   getParticipantVolume?: (userId: string) => number;
+  onPlaybackError?: (error: unknown) => void;
+}
+
+export interface SoundboardPermissionState {
+  canEdit: boolean;
+  canManagePermissions: boolean;
+  membersCanManage: boolean;
+  levels: RoomPowerLevelsView | null;
 }
 
 export interface SoundboardUploadInput {
@@ -89,13 +102,18 @@ export class SoundboardSession {
   readonly #now: () => number;
   readonly #getGlobalVolume: () => number;
   readonly #getParticipantVolume: (userId: string) => number;
+  readonly #onPlaybackError: ((error: unknown) => void) | undefined;
 
   #unsubscribeData: (() => void) | null = null;
   #unsubscribeCore: (() => void) | null = null;
-  #loadedSpaces = new SvelteSet<string>();
-  #inFlightLoads = new SvelteMap<string, Promise<void>>();
-  #lastPlayBySender = new SvelteMap<string, number>();
-  #activeTimers = new SvelteMap<string, ReturnType<typeof setTimeout>>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- internal bookkeeping, never rendered
+  #loadedSpaces = new Set<string>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- internal bookkeeping, never rendered
+  #inFlightLoads = new Map<string, Promise<void>>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- internal bookkeeping, never rendered
+  #lastPlayBySender = new Map<string, number>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- internal bookkeeping, never rendered
+  #activeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   readonly activeByIdentity = $derived.by((): ReadonlyMap<string, ActiveSoundPlayback> => {
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- rebuilt whole on derive
@@ -126,11 +144,11 @@ export class SoundboardSession {
   });
 
   readonly otherSpaceIds = $derived.by((): string[] => {
-    const current = new SvelteSet(this.currentSpaceIds);
+    const current = this.currentSpaceIds;
     return this.#roomList.rooms
       .filter(
         (room: RoomListItemView) =>
-          room.room_kind === 'space' && room.state === 'joined' && !current.has(room.room_id)
+          room.room_kind === 'space' && room.state === 'joined' && !current.includes(room.room_id)
       )
       .map((room) => room.room_id);
   });
@@ -143,6 +161,7 @@ export class SoundboardSession {
     this.#now = deps.now ?? (() => Date.now());
     this.#getGlobalVolume = deps.getGlobalVolume ?? (() => preferences.soundsSoundboardVolume);
     this.#getParticipantVolume = deps.getParticipantVolume ?? participantVolume;
+    this.#onPlaybackError = deps.onPlaybackError;
 
     this.#unsubscribeCore = this.#core.subscribeEvents((event: CoreEvent) => {
       if (event.type !== 'widget_room_event') return;
@@ -266,20 +285,55 @@ export class SoundboardSession {
     }
   }
 
+  async ensureOpenPermissions(spaceId: string): Promise<SoundboardPermissionState> {
+    if (!spaceId) {
+      return { canEdit: false, canManagePermissions: false, membersCanManage: false, levels: null };
+    }
+    const [permissions, loadedLevels] = await Promise.all([
+      this.#core.rpc.members.permissions({ room_id: spaceId }),
+      this.#core.rpc.members.powerLevels({ room_id: spaceId }),
+    ]);
+    let levels = loadedLevels;
+    const explicit = Object.hasOwn(levels.events, SOUNDBOARD_EVENT_TYPE);
+    if (permissions.can_change_power_levels && !explicit) {
+      try {
+        levels = await this.#core.rpc.members.setPowerLevel({
+          room_id: spaceId,
+          levels: $state.snapshot(levels),
+          location: { kind: 'state', event_type: SOUNDBOARD_EVENT_TYPE },
+          level: 0,
+        });
+      } catch (error) {
+        console.warn('[sable soundboard] failed to auto-open soundboard permissions', error);
+      }
+    }
+    return {
+      canEdit: canSendState(levels, permissions.own_power_level, SOUNDBOARD_EVENT_TYPE),
+      canManagePermissions: permissions.can_change_power_levels,
+      membersCanManage: levels.events[SOUNDBOARD_EVENT_TYPE] === 0,
+      levels,
+    };
+  }
+
   async previewSound(sound: SoundboardSound): Promise<void> {
     const playId = `preview-${makePlayId()}`;
     const globalVolume = this.#getGlobalVolume();
     if (globalVolume <= 0) return;
-    await this.#player.playFromUrl(
-      sound.url,
-      (url) => this.#core.media.fetchMedia(url, 0, 0, false),
-      {
-        playId,
-        trimStartMs: sound.trimStartMs,
-        trimEndMs: sound.trimEndMs,
-        gain: sound.volume * globalVolume,
-      }
-    );
+    try {
+      await this.#player.playFromUrl(
+        sound.url,
+        (url) => this.#core.media.fetchMedia(url, 0, 0, false),
+        {
+          playId,
+          trimStartMs: sound.trimStartMs,
+          trimEndMs: sound.trimEndMs,
+          gain: sound.volume * globalVolume,
+        }
+      );
+    } catch (error) {
+      console.warn('[sable soundboard] preview failed', error);
+      this.#onPlaybackError?.(error);
+    }
   }
 
   previewBuffer(buffer: AudioBuffer, trimStartMs: number, trimEndMs: number, volume: number) {
@@ -328,6 +382,7 @@ export class SoundboardSession {
     });
     await this.loadSpace(spaceId, true);
     await this.#broadcastCatalogUpdated(spaceId);
+    void this.ensureOpenPermissions(spaceId).catch(() => {});
     const added = this.soundsForSpace(spaceId).find((entry) => entry.id === soundId);
     return (
       added ?? {
@@ -470,6 +525,7 @@ export class SoundboardSession {
       })
       .catch((error: unknown) => {
         console.warn('[sable soundboard] playback failed', error);
+        this.#onPlaybackError?.(error);
         finish();
       });
   }
